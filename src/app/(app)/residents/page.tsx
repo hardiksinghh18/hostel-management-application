@@ -552,11 +552,51 @@ export default function ResidentsPage() {
               ))}
             </select>
           </FormField>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-lg bg-zinc-50 border border-zinc-200/80">
+            <label className="text-xs font-medium text-zinc-700 flex items-center gap-2 cursor-pointer">
+              <span className="px-3 py-1.5 rounded-md bg-white border border-zinc-300 hover:bg-zinc-100 text-zinc-800">
+                Choose .csv File
+              </span>
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const text = await file.text();
+                  setCsvText(text);
+                  setDryRunResult(null);
+                }}
+              />
+              <span className="text-zinc-500">or paste CSV below</span>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const sample =
+                  "fullName,phone,email,emergencyContactName,emergencyContactPhone,openingBalanceRupees\nRohan Verma,9811122233,rohan@student.in,Suresh Verma,9811122200,0\n";
+                const blob = new Blob([sample], { type: "text/csv" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "residents-template.csv";
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="text-xs font-medium text-zinc-700 hover:text-zinc-950 underline self-start sm:self-auto"
+            >
+              Download Sample CSV
+            </button>
+          </div>
           <FormField label="CSV Content" required>
             <textarea
               rows={6}
               value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
+              onChange={(e) => {
+                setCsvText(e.target.value);
+                setDryRunResult(null);
+              }}
               className="w-full p-3 border border-zinc-300 rounded-lg font-mono text-xs text-zinc-800"
             />
           </FormField>

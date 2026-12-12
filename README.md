@@ -61,7 +61,12 @@ The full PRD defines 41 features across 4 phases. To deliver a thoroughly tested
   - `FR-32` Maker-checker approvals (blocks self-approval of restricted transactions)
   - `FR-35` Scoped integration API keys (SHA-256 hashed)
 
-*Deferred to Native/External-Vendor Roadmap:* `FR-33` Offline mobile SQLite sync, `FR-34` Native iOS/Android apps, and `FR-36`–`FR-41` Phase 3/Future (forecasting, SSO, marketplace, RFID hardware, AI).
+- **Phase 3 (Analytics, Enterprise Controls & Community Implemented):**
+  - `FR-36` Normalized property benchmarks, 30-day deterministic vacancy forecast, and SLA exception rules
+  - `FR-37` Configurable RBAC Report Builder with CSV export & organization policy/branding settings
+  - `FR-38` Conflict-free amenity reservations, resident pulse feedback, and opt-in roommate preferences
+
+*Deferred to Native/External-Vendor Roadmap:* `FR-33` Offline mobile SQLite sync, `FR-34` Native iOS/Android apps, and `FR-39`–`FR-41` Future (external marketplace, RFID hardware, AI summaries).
 
 ---
 
