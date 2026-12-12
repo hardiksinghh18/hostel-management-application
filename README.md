@@ -43,7 +43,25 @@ The full PRD defines 41 features across 4 phases. To deliver a thoroughly tested
 - **Phase 5:** Realistic seed script (`prisma/seed.ts`) and 7 integration tests (`tests/backend-edge-cases.test.ts`).
 - **Phase 6:** Production build verification, documentation, and Vercel deployment.
 
-*Deferred to Phase 2/3 Roadmap (per PRD):* Guardian/Parent portal, attendance/roll calls, mess/meal management, utility meter OCR, offline sync, and SSO.
+- **Phase 2 (Institutional & Operations Modules Implemented):**
+  - `FR-18` Attendance & roll calls (excludes approved leave from unexplained absences)
+  - `FR-19` Leave & single-use expiring gate passes (`EXIT` / `RETURN` verification + overdue detection)
+  - `FR-20` Visitors & gate desk (entry/exit/denial logs)
+  - `FR-21` Confidential safeguarding & emergency incidents
+  - `FR-22` Parent & guardian portal + revocable guardian links
+  - `FR-23` Mess & meal management (menus + headcounts)
+  - `FR-24` Utilities meter readings & shared room split billing (rejects negative readings unless reset)
+  - `FR-25` Assets & inventory with low-stock alerts
+  - `FR-26` Housekeeping bed turnover (completing cleaning releases `CLEANING` bed to `VACANT`)
+  - `FR-27` Room inspections & handover
+  - `FR-28` Staff shifts & handover acknowledgement
+  - `FR-29` Restricted health & welfare records
+  - `FR-30` Academic admissions & waitlist/offer pipeline
+  - `FR-31` Vacancy enquiries & 1-click lead-to-resident conversion
+  - `FR-32` Maker-checker approvals (blocks self-approval of restricted transactions)
+  - `FR-35` Scoped integration API keys (SHA-256 hashed)
+
+*Deferred to Native/External-Vendor Roadmap:* `FR-33` Offline mobile SQLite sync, `FR-34` Native iOS/Android apps, and `FR-36`–`FR-41` Phase 3/Future (forecasting, SSO, marketplace, RFID hardware, AI).
 
 ---
 

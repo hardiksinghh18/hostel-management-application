@@ -14,7 +14,8 @@ async function main() {
   });
 
   if (existing) {
-    console.log("Seed data already exists for sunrise-hostels. Skipping.");
+    console.log("Phase 1 seed data already exists. Ensuring Phase 2 demo data...");
+    await seedPhase2(existing.id);
     return;
   }
 
@@ -406,7 +407,141 @@ async function main() {
     },
   });
 
+  await seedPhase2(org.id);
   console.log("Seed completed successfully! Demo password: Password123!");
+}
+
+async function seedPhase2(organizationId: string) {
+  const existingWarden = await prisma.user.findUnique({
+    where: { email: "warden@sunrisehostels.in" },
+  });
+  if (existingWarden) {
+    console.log("Phase 2 seed data already exists. Skipping.");
+    return;
+  }
+
+  const passwordHash = await bcrypt.hash("Password123!", 10);
+  const propA = await prisma.property.findFirst({ where: { organizationId } });
+  const aarav = await prisma.resident.findFirst({
+    where: { organizationId, email: "aarav.sharma@student.in" },
+  });
+  const room102 = propA
+    ? await prisma.room.findFirst({ where: { propertyId: propA.id, roomNumber: "102" } })
+    : null;
+  const bed102B = propA
+    ? await prisma.bed.findFirst({ where: { propertyId: propA.id, bedCode: "102-B" } })
+    : null;
+
+  await prisma.user.createMany({
+    data: [
+      {
+        organizationId,
+        propertyId: propA?.id ?? null,
+        email: "warden@sunrisehostels.in",
+        passwordHash,
+        name: "Arjun Rao",
+        phone: "9800000005",
+        role: "WARDEN",
+      },
+      {
+        organizationId,
+        propertyId: propA?.id ?? null,
+        email: "security@sunrisehostels.in",
+        passwordHash,
+        name: "Manoj Tiwari",
+        phone: "9800000006",
+        role: "SECURITY",
+      },
+    ],
+  });
+
+  const guardian = await prisma.user.create({
+    data: {
+      organizationId,
+      email: "guardian@sunrisehostels.in",
+      passwordHash,
+      name: "Rajesh Sharma",
+      phone: "9876543200",
+      role: "GUARDIAN",
+    },
+  });
+
+  if (propA && aarav) {
+    await prisma.guardianLink.create({
+      data: {
+        organizationId,
+        guardianUserId: guardian.id,
+        residentId: aarav.id,
+        relationship: "Father",
+      },
+    });
+
+    await prisma.leavePass.create({
+      data: {
+        organizationId,
+        propertyId: propA.id,
+        residentId: aarav.id,
+        destination: "Mysuru (Home)",
+        reason: "Weekend family visit",
+        departureTime: new Date(),
+        expectedReturn: new Date(Date.now() + 48 * 3600000),
+        expiresAt: new Date(Date.now() + 24 * 3600000),
+        passCode: "GP-DEMO1",
+        requiresGuardian: true,
+        status: "PENDING_GUARDIAN",
+      },
+    });
+
+    await prisma.visitorLog.create({
+      data: {
+        organizationId,
+        propertyId: propA.id,
+        residentId: aarav.id,
+        visitorName: "Kiran Sharma",
+        visitorPhone: "9876543299",
+        purpose: "Delivering winter clothes",
+        status: "CHECKED_IN",
+        entryAt: new Date(),
+      },
+    });
+
+    await prisma.messMenu.create({
+      data: {
+        organizationId,
+        propertyId: propA.id,
+        menuDate: new Date().toISOString().slice(0, 10),
+        mealType: "DINNER",
+        items: "Dal Makhani, Jeera Rice, Butter Roti, Gulab Jamun",
+      },
+    });
+
+    await prisma.vacancyEnquiry.create({
+      data: {
+        organizationId,
+        propertyId: propA.id,
+        prospectName: "Karthik Nair",
+        phone: "9845011223",
+        email: "karthik.nair@student.in",
+        preferredMoveIn: "2027-01-05",
+        status: "NEW",
+      },
+    });
+  }
+
+  if (propA && bed102B && room102) {
+    await prisma.housekeepingTask.create({
+      data: {
+        organizationId,
+        propertyId: propA.id,
+        roomId: room102.id,
+        bedId: bed102B.id,
+        taskType: "BED_TURNOVER",
+        notes: "Sanitize mattress and change linen for 102-B",
+      },
+    });
+  }
+
+  console.log("Phase 2 demo data seeded!");
 }
 
 main()

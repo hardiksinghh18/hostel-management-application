@@ -13,10 +13,13 @@ import {
 
 const DEMO_ACCOUNTS = [
   { label: "Owner", email: "owner@sunrisehostels.in", role: "OWNER" },
-  { label: "Admin / Warden", email: "admin@sunrisehostels.in", role: "ADMIN" },
+  { label: "Admin", email: "admin@sunrisehostels.in", role: "ADMIN" },
+  { label: "Warden", email: "warden@sunrisehostels.in", role: "WARDEN" },
+  { label: "Security", email: "security@sunrisehostels.in", role: "SECURITY" },
   { label: "Accountant", email: "accounts@sunrisehostels.in", role: "ACCOUNTANT" },
   { label: "Maintenance", email: "maintenance@sunrisehostels.in", role: "MAINTENANCE" },
   { label: "Resident", email: "aarav.sharma@student.in", role: "RESIDENT" },
+  { label: "Guardian", email: "guardian@sunrisehostels.in", role: "GUARDIAN" },
 ];
 
 export default function LoginPage() {
