@@ -6,7 +6,7 @@ import { handleApiError } from "@/lib/api-error";
 export async function GET() {
   try {
     const user = await requireAuth();
-    requireRole(user, ["OWNER", "ADMIN", "ACCOUNTANT", "MAINTENANCE"]);
+    requireRole(user, ["OWNER", "ADMIN", "ACCOUNTANT", "MAINTENANCE", "WARDEN", "SAFEGUARDING"]);
 
     const orgWhere = {
       organizationId: user.organizationId,

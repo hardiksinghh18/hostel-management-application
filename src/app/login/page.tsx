@@ -11,6 +11,14 @@ import {
   type FieldErrors,
 } from "@/lib/validations";
 
+function getLandingRoute(role: string): string {
+  if (role === "RESIDENT") return "/portal";
+  if (role === "GUARDIAN") return "/guardian";
+  if (role === "WARDEN" || role === "SECURITY") return "/supervision";
+  if (role === "MESS_STAFF" || role === "HOUSEKEEPING") return "/facilities";
+  return "/dashboard";
+}
+
 const DEMO_ACCOUNTS = [
   { label: "Owner", email: "owner@sunrisehostels.in", role: "OWNER" },
   { label: "Admin", email: "admin@sunrisehostels.in", role: "ADMIN" },
@@ -70,7 +78,7 @@ export default function LoginPage() {
         setError(data.error || "Login failed");
         return;
       }
-      router.push(data.user.role === "RESIDENT" ? "/portal" : "/dashboard");
+      router.push(getLandingRoute(data.user.role));
       router.refresh();
     } catch {
       setError("Network error. Please try again.");
@@ -134,7 +142,7 @@ export default function LoginPage() {
         setError(data.error || "Demo account not seeded yet.");
         return;
       }
-      router.push(data.user.role === "RESIDENT" ? "/portal" : "/dashboard");
+      router.push(getLandingRoute(data.user.role));
       router.refresh();
     } catch {
       setError("Network error.");
