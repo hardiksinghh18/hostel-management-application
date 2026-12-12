@@ -20,11 +20,13 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 
+import type { UserRole } from "@prisma/client";
+
 export interface NavUser {
   userId: string;
   organizationId: string;
   propertyId: string | null;
-  role: "OWNER" | "ADMIN" | "ACCOUNTANT" | "MAINTENANCE" | "RESIDENT";
+  role: UserRole;
   email: string;
   name: string;
 }

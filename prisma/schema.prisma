@@ -21,6 +21,12 @@ enum UserRole {
   ACCOUNTANT
   MAINTENANCE
   RESIDENT
+  WARDEN
+  SECURITY
+  MESS_STAFF
+  HOUSEKEEPING
+  GUARDIAN
+  SAFEGUARDING
 }
 
 enum RoomType {
@@ -112,6 +118,80 @@ enum TicketStatus {
   REOPENED
 }
 
+// --- Phase 2 Enums ---
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  ON_LEAVE
+}
+
+enum LeaveStatus {
+  PENDING_GUARDIAN
+  PENDING_WARDEN
+  APPROVED
+  REJECTED
+  EXITED
+  RETURNED
+  EXPIRED
+  REVOKED
+}
+
+enum VisitorStatus {
+  EXPECTED
+  CHECKED_IN
+  CHECKED_OUT
+  DENIED
+}
+
+enum IncidentSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum IncidentStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum MealType {
+  BREAKFAST
+  LUNCH
+  DINNER
+}
+
+enum HousekeepingStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum AdmissionStatus {
+  APPLIED
+  WAITLISTED
+  OFFERED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+}
+
+enum EnquiryStatus {
+  NEW
+  CONTACTED
+  VISITED
+  CONVERTED
+  CLOSED
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 model Organization {
   id        String           @id @default(cuid())
   name      String
@@ -120,18 +200,35 @@ model Organization {
   createdAt DateTime         @default(now())
   updatedAt DateTime         @updatedAt
 
-  users         User[]
-  properties    Property[]
-  residents     Resident[]
-  stays         StayAllocation[]
-  invoices      Invoice[]
-  payments      Payment[]
-  ledgerEntries LedgerEntry[]
-  settlements   DepositSettlement[]
-  expenses      Expense[]
-  tickets       MaintenanceTicket[]
-  announcements Announcement[]
-  auditLogs     AuditLog[]
+  users                User[]
+  properties           Property[]
+  residents            Resident[]
+  stays                StayAllocation[]
+  invoices             Invoice[]
+  payments             Payment[]
+  ledgerEntries        LedgerEntry[]
+  settlements          DepositSettlement[]
+  expenses             Expense[]
+  tickets              MaintenanceTicket[]
+  announcements        Announcement[]
+  auditLogs            AuditLog[]
+  attendanceRecords    AttendanceRecord[]
+  leavePasses          LeavePass[]
+  visitorLogs          VisitorLog[]
+  safeguardingIncidents SafeguardingIncident[]
+  guardianLinks        GuardianLink[]
+  messMenus            MessMenu[]
+  mealBookings         MealBooking[]
+  meterReadings        UtilityMeterReading[]
+  assets               AssetItem[]
+  housekeepingTasks    HousekeepingTask[]
+  roomInspections      RoomInspection[]
+  staffShifts          StaffShift[]
+  healthRecords        HealthRecord[]
+  admissions           AdmissionApplication[]
+  enquiries            VacancyEnquiry[]
+  approvalRequests     ApprovalRequest[]
+  apiKeys              ApiKey[]
 }
 
 model User {
@@ -147,12 +244,14 @@ model User {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  scopedProperty  Property?           @relation(fields: [propertyId], references: [id])
-  residentProfile Resident?
-  assignedTickets MaintenanceTicket[] @relation("AssignedTickets")
-  recordedPayments Payment[]          @relation("RecordedPayments")
-  auditLogs       AuditLog[]
+  organization     Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  scopedProperty   Property?           @relation(fields: [propertyId], references: [id])
+  residentProfile  Resident?
+  assignedTickets  MaintenanceTicket[] @relation("AssignedTickets")
+  recordedPayments Payment[]           @relation("RecordedPayments")
+  auditLogs        AuditLog[]
+  guardianLinks    GuardianLink[]
+  staffShifts      StaffShift[]
 
   @@index([organizationId, role])
 }
@@ -168,19 +267,32 @@ model Property {
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
-  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  staff         User[]
-  rooms         Room[]
-  beds          Bed[]
-  residents     Resident[]
-  stays         StayAllocation[]
-  invoices      Invoice[]
-  payments      Payment[]
-  ledgerEntries LedgerEntry[]
-  settlements   DepositSettlement[]
-  expenses      Expense[]
-  tickets       MaintenanceTicket[]
-  announcements Announcement[]
+  organization         Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  staff                User[]
+  rooms                Room[]
+  beds                 Bed[]
+  residents            Resident[]
+  stays                StayAllocation[]
+  invoices             Invoice[]
+  payments             Payment[]
+  ledgerEntries        LedgerEntry[]
+  settlements          DepositSettlement[]
+  expenses             Expense[]
+  tickets              MaintenanceTicket[]
+  announcements        Announcement[]
+  attendanceRecords    AttendanceRecord[]
+  leavePasses          LeavePass[]
+  visitorLogs          VisitorLog[]
+  safeguardingIncidents SafeguardingIncident[]
+  messMenus            MessMenu[]
+  mealBookings         MealBooking[]
+  meterReadings        UtilityMeterReading[]
+  assets               AssetItem[]
+  housekeepingTasks    HousekeepingTask[]
+  roomInspections      RoomInspection[]
+  staffShifts          StaffShift[]
+  admissions           AdmissionApplication[]
+  enquiries            VacancyEnquiry[]
 
   @@index([organizationId])
 }
@@ -196,9 +308,13 @@ model Room {
   createdAt        DateTime @default(now())
   updatedAt        DateTime @updatedAt
 
-  property Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  beds     Bed[]
-  tickets  MaintenanceTicket[]
+  property          Property              @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  beds              Bed[]
+  tickets           MaintenanceTicket[]
+  meterReadings     UtilityMeterReading[]
+  assets            AssetItem[]
+  housekeepingTasks HousekeepingTask[]
+  roomInspections   RoomInspection[]
 
   @@unique([propertyId, roomNumber])
 }
@@ -210,13 +326,14 @@ model Bed {
   bedCode          String
   status           BedStatus @default(VACANT)
   monthlyRentPaise Int
-  depositPaise     Int       @default(1000000) // ₹10,000 default
+  depositPaise     Int       @default(1000000)
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
-  property Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  room     Room             @relation(fields: [roomId], references: [id], onDelete: Cascade)
-  stays    StayAllocation[]
+  property          Property           @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room              Room               @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  stays             StayAllocation[]
+  housekeepingTasks HousekeepingTask[]
 
   @@unique([propertyId, bedCode])
   @@index([propertyId, status])
@@ -240,15 +357,21 @@ model Resident {
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
 
-  organization  Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  property      Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
-  user          User?               @relation(fields: [userId], references: [id])
-  stays         StayAllocation[]
-  invoices      Invoice[]
-  payments      Payment[]
-  ledgerEntries LedgerEntry[]
-  settlements   DepositSettlement[]
-  tickets       MaintenanceTicket[]
+  organization      Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property          Property            @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  user              User?               @relation(fields: [userId], references: [id])
+  stays             StayAllocation[]
+  invoices          Invoice[]
+  payments          Payment[]
+  ledgerEntries     LedgerEntry[]
+  settlements       DepositSettlement[]
+  tickets           MaintenanceTicket[]
+  attendanceRecords AttendanceRecord[]
+  leavePasses       LeavePass[]
+  visitorLogs       VisitorLog[]
+  guardianLinks     GuardianLink[]
+  mealBookings      MealBooking[]
+  healthRecord      HealthRecord?
 
   @@unique([organizationId, phone])
   @@index([organizationId, propertyId, status])
@@ -290,7 +413,7 @@ model Invoice {
   propertyId     String
   residentId     String
   stayId         String
-  billingPeriod  String // e.g. "2026-12"
+  billingPeriod  String
   dueDate        DateTime
   amountPaise    Int
   paidPaise      Int           @default(0)
@@ -455,4 +578,364 @@ model AuditLog {
   actor        User?        @relation(fields: [actorId], references: [id])
 
   @@index([organizationId, createdAt])
+}
+
+// ==========================================
+// Phase 2 Models (FR-18 through FR-35)
+// ==========================================
+
+// FR-18: Attendance & roll calls
+model AttendanceRecord {
+  id               String           @id @default(cuid())
+  organizationId   String
+  propertyId       String
+  residentId       String
+  sessionDate      String           // YYYY-MM-DD
+  sessionType      String           @default("EVENING") // MORNING | EVENING
+  status           AttendanceStatus
+  correctionReason String?
+  markedById       String?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@unique([residentId, sessionDate, sessionType])
+  @@index([organizationId, propertyId, sessionDate])
+}
+
+// FR-19: Leave & expiring single-use gate passes
+model LeavePass {
+  id                String      @id @default(cuid())
+  organizationId    String
+  propertyId        String
+  residentId        String
+  destination       String
+  reason            String
+  departureTime     DateTime
+  expectedReturn    DateTime
+  actualExitAt      DateTime?
+  actualReturnAt    DateTime?
+  passCode          String      @unique
+  status            LeaveStatus @default(PENDING_WARDEN)
+  requiresGuardian  Boolean     @default(false)
+  guardianApproved  Boolean     @default(false)
+  approvedById      String?
+  rejectionReason   String?
+  expiresAt         DateTime
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@index([residentId, status])
+}
+
+// FR-20: Visitors & gate desk
+model VisitorLog {
+  id             String        @id @default(cuid())
+  organizationId String
+  propertyId     String
+  residentId     String?
+  visitorName    String
+  visitorPhone   String
+  purpose        String
+  status         VisitorStatus @default(CHECKED_IN)
+  denialReason   String?
+  entryAt        DateTime?
+  exitAt         DateTime?
+  loggedById     String?
+  createdAt      DateTime      @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  resident     Resident?    @relation(fields: [residentId], references: [id])
+
+  @@index([organizationId, propertyId, status])
+}
+
+// FR-21: Emergency & safeguarding (restricted confidential cases)
+model SafeguardingIncident {
+  id             String           @id @default(cuid())
+  organizationId String
+  propertyId     String
+  title          String
+  description    String
+  severity       IncidentSeverity @default(MEDIUM)
+  status         IncidentStatus   @default(OPEN)
+  isConfidential Boolean          @default(true)
+  reportedById   String?
+  acknowledgedBy String?
+  resolutionNote String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isConfidential, status])
+}
+
+// FR-22: Parent & guardian verified links
+model GuardianLink {
+  id             String   @id @default(cuid())
+  organizationId String
+  guardianUserId String
+  residentId     String
+  relationship   String   @default("Parent")
+  canApproveLeave Boolean @default(true)
+  isRevoked      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  guardian     User         @relation(fields: [guardianUserId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@unique([guardianUserId, residentId])
+  @@index([organizationId, guardianUserId])
+}
+
+// FR-23: Mess & meal management
+model MessMenu {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String
+  menuDate       String   // YYYY-MM-DD
+  mealType       MealType
+  items          String
+  cutoffHour     Int      @default(20) // e.g., 8 PM prior or same-day cutoff
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@unique([propertyId, menuDate, mealType])
+}
+
+model MealBooking {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String
+  residentId     String
+  menuDate       String   // YYYY-MM-DD
+  mealType       MealType
+  optedIn        Boolean  @default(true)
+  guestCount     Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@unique([residentId, menuDate, mealType])
+  @@index([propertyId, menuDate])
+}
+
+// FR-24: Utilities & shared room split charges
+model UtilityMeterReading {
+  id              String   @id @default(cuid())
+  organizationId  String
+  propertyId      String
+  roomId          String
+  utilityType     String   @default("ELECTRICITY")
+  billingPeriod   String   // YYYY-MM
+  previousReading Int
+  currentReading  Int
+  ratePerUnitPaise Int
+  isMeterReset    Boolean  @default(false)
+  totalAmountPaise Int
+  splitCount      Int      @default(1)
+  recordedById    String?
+  createdAt       DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room         Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, propertyId, billingPeriod])
+}
+
+// FR-25: Assets & inventory
+model AssetItem {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String
+  roomId         String?
+  assetTag       String
+  name           String
+  category       String
+  condition      String   @default("GOOD") // GOOD | NEEDS_REPAIR | RETIRED
+  quantity       Int      @default(1)
+  minStock       Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room         Room?        @relation(fields: [roomId], references: [id])
+
+  @@unique([organizationId, assetTag])
+  @@index([organizationId, propertyId])
+}
+
+// FR-26: Housekeeping & bed turnover
+model HousekeepingTask {
+  id             String             @id @default(cuid())
+  organizationId String
+  propertyId     String
+  roomId         String?
+  bedId          String?
+  taskType       String             @default("BED_TURNOVER") // BED_TURNOVER | ROUTINE | LAUNDRY
+  notes          String?
+  status         HousekeepingStatus @default(PENDING)
+  assignedToId   String?
+  completedAt    DateTime?
+  createdAt      DateTime           @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room         Room?        @relation(fields: [roomId], references: [id])
+  bed          Bed?         @relation(fields: [bedId], references: [id])
+
+  @@index([organizationId, status])
+}
+
+// FR-27: Room inspections & handover
+model RoomInspection {
+  id                  String   @id @default(cuid())
+  organizationId      String
+  propertyId          String
+  roomId              String
+  inspectionType      String   @default("MOVE_OUT") // MOVE_IN | MOVE_OUT | ROUTINE
+  checklistSummary    String
+  damageNotes         String?
+  estimatedCostPaise  Int      @default(0)
+  residentAcknowledged Boolean @default(false)
+  disputed            Boolean  @default(false)
+  inspectedById       String?
+  createdAt           DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  room         Room         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, propertyId])
+}
+
+// FR-28: Staff schedules & shift handover
+model StaffShift {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String?
+  userId         String
+  shiftDate      String   // YYYY-MM-DD
+  shiftWindow    String   // MORNING | EVENING | NIGHT
+  handoverNotes  String?
+  acknowledged   Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property?    @relation(fields: [propertyId], references: [id])
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, shiftDate])
+}
+
+// FR-29: Health & welfare records (need-to-know restricted)
+model HealthRecord {
+  id                   String   @id @default(cuid())
+  organizationId       String
+  residentId           String   @unique
+  bloodGroup           String?
+  allergies            String?
+  emergencyInstructions String?
+  restrictedNotes      String?
+  updatedById          String?
+  updatedAt            DateTime @updatedAt
+  createdAt            DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+}
+
+// FR-30: Admissions & academic sessions
+model AdmissionApplication {
+  id              String          @id @default(cuid())
+  organizationId  String
+  propertyId      String
+  applicantName   String
+  phone           String
+  email           String?
+  academicSession String          // e.g. "2026-27 Sem 1"
+  roomPreference  RoomType        @default(DOUBLE)
+  status          AdmissionStatus @default(APPLIED)
+  notes           String?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+// FR-31: Vacancy enquiries & leads
+model VacancyEnquiry {
+  id             String        @id @default(cuid())
+  organizationId String
+  propertyId     String
+  prospectName   String
+  phone          String
+  email          String?
+  preferredMoveIn String?
+  notes          String?
+  status         EnquiryStatus @default(NEW)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+// FR-32: Maker-checker approvals (refunds, discounts, ledger overrides)
+model ApprovalRequest {
+  id             String         @id @default(cuid())
+  organizationId String
+  requestType    String         // REFUND | DISCOUNT | LEDGER_ADJUSTMENT
+  entityId       String
+  amountPaise    Int
+  reason         String
+  requestedById  String
+  approvedById   String?
+  status         ApprovalStatus @default(PENDING)
+  decisionNote   String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+}
+
+// FR-35: Scoped API keys for external integrations
+model ApiKey {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  keyPrefix      String
+  keyHash        String
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, isActive])
 }
