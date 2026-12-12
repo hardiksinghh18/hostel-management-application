@@ -23,20 +23,27 @@ const createResidentSchema = z.object({
   bedId: z.string().optional(),
 });
 
+const residentQuerySchema = z.object({
+  propertyId: z.string().min(1).optional(),
+  status: z.enum(["PROSPECT", "ACTIVE", "NOTICE", "CHECKED_OUT"]).optional(),
+});
+
 export async function GET(req: NextRequest) {
   try {
     const user = await requireAuth();
     requireRole(user, ["OWNER", "ADMIN", "ACCOUNTANT"]);
 
     const { searchParams } = new URL(req.url);
-    const propertyId = searchParams.get("propertyId");
-    const status = searchParams.get("status");
+    const { propertyId, status } = residentQuerySchema.parse({
+      propertyId: searchParams.get("propertyId") || undefined,
+      status: searchParams.get("status") || undefined,
+    });
 
     const residents = await prisma.resident.findMany({
       where: {
         organizationId: user.organizationId,
         ...(user.propertyId ? { propertyId: user.propertyId } : propertyId ? { propertyId } : {}),
-        ...(status ? { status: status as "PROSPECT" | "ACTIVE" | "NOTICE" | "CHECKED_OUT" } : {}),
+        ...(status ? { status } : {}),
       },
       include: {
         property: { select: { id: true, name: true } },
