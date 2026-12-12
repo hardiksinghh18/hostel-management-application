@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { AppShell } from "@/components/AppShell";
 import { formatINR } from "@/lib/currency";
+import { KpiSkeletonGrid, TableSkeleton } from "@/components/Skeleton";
 import { BedDouble, ReceiptIndianRupee, Wrench, Megaphone, RotateCcw } from "lucide-react";
 
 interface PortalData {
@@ -49,14 +49,19 @@ interface PortalData {
 
 export default function ResidentPortalPage() {
   const [data, setData] = useState<PortalData | null>(null);
+  const [loading, setLoading] = useState(true);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("Plumbing");
   const [description, setDescription] = useState("");
   const [msg, setMsg] = useState("");
 
   async function loadPortal() {
-    const res = await fetch("/api/portal");
-    if (res.ok) setData(await res.json());
+    try {
+      const res = await fetch("/api/portal");
+      if (res.ok) setData(await res.json());
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -87,11 +92,16 @@ export default function ResidentPortalPage() {
     if (res.ok) await loadPortal();
   }
 
-  if (!data) {
+  if (loading || !data) {
     return (
-      <AppShell>
-        <div className="text-sm text-slate-500">Loading your resident portal...</div>
-      </AppShell>
+      <>
+        <div className="mb-6 space-y-2">
+          <div className="h-7 w-56 animate-pulse rounded-lg bg-zinc-200/70" />
+          <div className="h-4 w-72 animate-pulse rounded-lg bg-zinc-200/70" />
+        </div>
+        <KpiSkeletonGrid count={3} />
+        <TableSkeleton rows={4} cols={3} />
+      </>
     );
   }
 
@@ -103,72 +113,72 @@ export default function ResidentPortalPage() {
   );
 
   return (
-    <AppShell>
+    <>
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-slate-900">Welcome, {resident.fullName}</h1>
-        <p className="text-sm text-slate-500">
+        <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
+          Welcome, {resident.fullName}
+        </h1>
+        <p className="text-sm text-zinc-500">
           {resident.property.name} • {resident.property.address}, {resident.property.city}
         </p>
       </div>
 
-      {/* Top Summary Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-            <BedDouble className="w-4 h-4 text-indigo-600" /> My Room & Bed
+        <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
+          <div className="flex items-center gap-2 text-xs text-zinc-500 font-medium mb-1">
+            <BedDouble className="w-4 h-4 text-zinc-400" /> My Room & Bed
           </div>
           {activeStay ? (
             <>
-              <p className="text-xl font-bold text-slate-900">
+              <p className="text-xl font-semibold text-zinc-950">
                 Bed {activeStay.bed.bedCode} (Room {activeStay.bed.room.roomNumber})
               </p>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-zinc-500 mt-1">
                 Rent: {formatINR(activeStay.monthlyRentPaise)}/mo • Deposit:{" "}
                 {formatINR(activeStay.depositPaise)}
               </p>
             </>
           ) : (
-            <p className="text-sm text-slate-500">No active bed assigned</p>
+            <p className="text-sm text-zinc-500">No active bed assigned</p>
           )}
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+        <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
+          <div className="flex items-center gap-2 text-xs text-zinc-500 font-medium mb-1">
             <ReceiptIndianRupee className="w-4 h-4 text-amber-600" /> Pending Dues
           </div>
-          <p className="text-xl font-bold text-amber-700">{formatINR(pendingDues)}</p>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-xl font-semibold text-amber-700">{formatINR(pendingDues)}</p>
+          <p className="text-xs text-zinc-500 mt-1">
             {resident.invoices.length} invoice(s) on record
           </p>
         </div>
 
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+        <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
+          <div className="flex items-center gap-2 text-xs text-zinc-500 font-medium mb-1">
             <Megaphone className="w-4 h-4 text-emerald-600" /> KYC & Notices
           </div>
-          <p className="text-xl font-bold text-slate-900">KYC: {resident.kycStatus}</p>
-          <p className="text-xs text-slate-500 mt-1">{announcements.length} active notice(s)</p>
+          <p className="text-xl font-semibold text-zinc-950">KYC: {resident.kycStatus}</p>
+          <p className="text-xs text-zinc-500 mt-1">{announcements.length} active notice(s)</p>
         </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Invoices & Ledger */}
-        <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-          <h2 className="font-semibold text-slate-900 mb-3">My Invoices & Dues</h2>
+        <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
+          <h2 className="font-semibold text-sm text-zinc-950 mb-3">My Invoices & Dues</h2>
           <div className="space-y-2.5">
             {resident.invoices.map((inv) => (
               <div
                 key={inv.id}
-                className="p-3 rounded-lg border border-slate-100 bg-slate-50 flex items-center justify-between"
+                className="p-3 rounded-lg border border-zinc-100 bg-zinc-50 flex items-center justify-between"
               >
                 <div>
-                  <p className="text-sm font-medium text-slate-900">{inv.description}</p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm font-medium text-zinc-900">{inv.description}</p>
+                  <p className="text-xs text-zinc-500">
                     Paid {formatINR(inv.paidPaise)} of {formatINR(inv.amountPaise)}
                   </p>
                 </div>
                 <span
-                  className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
                     inv.status === "PAID"
                       ? "bg-emerald-100 text-emerald-800"
                       : "bg-amber-100 text-amber-800"
@@ -180,11 +190,11 @@ export default function ResidentPortalPage() {
             ))}
           </div>
 
-          <h3 className="font-semibold text-slate-900 mt-6 mb-2 text-sm">Recent Ledger</h3>
+          <h3 className="font-semibold text-zinc-950 mt-6 mb-2 text-sm">Recent Ledger</h3>
           <div className="space-y-1.5 text-xs">
             {resident.ledgerEntries.slice(0, 6).map((l) => (
-              <div key={l.id} className="flex justify-between py-1 border-b border-slate-100">
-                <span className="text-slate-600">{l.description}</span>
+              <div key={l.id} className="flex justify-between py-1.5 border-b border-zinc-100">
+                <span className="text-zinc-600">{l.description}</span>
                 <span
                   className={`font-semibold ${
                     l.direction === "CREDIT" ? "text-emerald-700" : "text-rose-700"
@@ -198,14 +208,13 @@ export default function ResidentPortalPage() {
           </div>
         </div>
 
-        {/* Submit & Track Complaints */}
         <div className="space-y-6">
           <form
             onSubmit={submitTicket}
-            className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3"
+            className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3"
           >
-            <h2 className="font-semibold text-slate-900 flex items-center gap-2">
-              <Wrench className="w-4 h-4 text-indigo-600" /> Report a Maintenance Issue
+            <h2 className="font-semibold text-sm text-zinc-950 flex items-center gap-2">
+              <Wrench className="w-4 h-4 text-zinc-500" /> Report a Maintenance Issue
             </h2>
             {msg && <p className="text-xs text-emerald-700">{msg}</p>}
             <div className="grid grid-cols-2 gap-2">
@@ -214,14 +223,14 @@ export default function ResidentPortalPage() {
                 placeholder="Issue Title"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+                className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
               />
               <input
                 required
                 placeholder="Category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+                className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
               />
             </div>
             <textarea
@@ -230,32 +239,32 @@ export default function ResidentPortalPage() {
               placeholder="Describe the issue..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             />
             <button
               type="submit"
-              className="px-4 py-2 bg-indigo-600 text-white text-sm font-medium rounded-lg"
+              className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
             >
               Submit Complaint
             </button>
           </form>
 
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
-            <h2 className="font-semibold text-slate-900 mb-3">My Tickets</h2>
+          <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
+            <h2 className="font-semibold text-sm text-zinc-950 mb-3">My Tickets</h2>
             <div className="space-y-2">
               {resident.tickets.map((t) => (
                 <div
                   key={t.id}
-                  className="p-3 rounded-lg border border-slate-100 bg-slate-50 flex items-center justify-between"
+                  className="p-3 rounded-lg border border-zinc-100 bg-zinc-50 flex items-center justify-between"
                 >
                   <div>
-                    <p className="text-sm font-medium text-slate-900">{t.title}</p>
-                    <p className="text-xs text-slate-500">{t.status}</p>
+                    <p className="text-sm font-medium text-zinc-900">{t.title}</p>
+                    <p className="text-xs text-zinc-500">{t.status}</p>
                   </div>
                   {t.status === "RESOLVED" && (
                     <button
                       onClick={() => reopenTicket(t.id)}
-                      className="text-xs px-2.5 py-1 rounded border border-slate-300 hover:bg-white flex items-center gap-1 text-slate-700"
+                      className="text-xs px-2.5 py-1 rounded-md border border-zinc-300 hover:bg-white flex items-center gap-1 text-zinc-700"
                     >
                       <RotateCcw className="w-3 h-3" /> Reopen
                     </button>
@@ -266,6 +275,6 @@ export default function ResidentPortalPage() {
           </div>
         </div>
       </div>
-    </AppShell>
+    </>
   );
 }

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
-import { AppShell } from "@/components/AppShell";
+import { TableSkeleton } from "@/components/Skeleton";
 import { UserPlus, Upload, ArrowRightLeft, BedDouble, CheckCircle2 } from "lucide-react";
 
 interface PropertyOption {
@@ -36,16 +36,15 @@ export default function ResidentsPage() {
   const [residents, setResidents] = useState<ResidentItem[]>([]);
   const [properties, setProperties] = useState<PropertyOption[]>([]);
   const [vacantBeds, setVacantBeds] = useState<VacantBed[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
-  // Modals/panels
   const [showOnboard, setShowOnboard] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [allocateTarget, setAllocateTarget] = useState<ResidentItem | null>(null);
   const [transferTarget, setTransferTarget] = useState<ResidentItem | null>(null);
 
-  // Onboard form
   const [propertyId, setPropertyId] = useState("");
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
@@ -53,11 +52,10 @@ export default function ResidentsPage() {
   const [emergencyName, setEmergencyName] = useState("");
   const [emergencyPhone, setEmergencyPhone] = useState("");
   const [kycStatus, setKycStatus] = useState<"PENDING" | "VERIFIED">("VERIFIED");
-  const [agreementSigned, setAgreementSigned] = useState(true);
+  const [agreementSigned] = useState(true);
   const [createPortalLogin, setCreatePortalLogin] = useState(true);
   const [selectedBedId, setSelectedBedId] = useState("");
 
-  // CSV Import state
   const [csvText, setCsvText] = useState(
     "fullName,phone,email,emergencyContactName,emergencyContactPhone,openingBalanceRupees\nRohan Verma,9811122233,rohan@student.in,Suresh Verma,9811122200,0\nAnanya Iyer,9822233344,ananya@student.in,Meera Iyer,9822233300,1500"
   );
@@ -66,25 +64,28 @@ export default function ResidentsPage() {
     invalidRows: { line: number; reason: string }[];
   } | null>(null);
 
-  // Transfer / Allocate modal state
   const [modalBedId, setModalBedId] = useState("");
   const [transferReason, setTransferReason] = useState("Room upgrade request");
 
   const loadAll = useCallback(async () => {
-    const [resRes, propRes] = await Promise.all([
-      fetch("/api/residents"),
-      fetch("/api/properties"),
-    ]);
-    if (resRes.ok) {
-      const d = await resRes.json();
-      setResidents(d.residents);
-    }
-    if (propRes.ok) {
-      const p = await propRes.json();
-      setProperties(p.properties);
-      if (p.properties.length > 0 && !propertyId) {
-        setPropertyId(p.properties[0].id);
+    try {
+      const [resRes, propRes] = await Promise.all([
+        fetch("/api/residents"),
+        fetch("/api/properties"),
+      ]);
+      if (resRes.ok) {
+        const d = await resRes.json();
+        setResidents(d.residents);
       }
+      if (propRes.ok) {
+        const p = await propRes.json();
+        setProperties(p.properties);
+        if (p.properties.length > 0 && !propertyId) {
+          setPropertyId(p.properties[0].id);
+        }
+      }
+    } finally {
+      setLoading(false);
     }
   }, [propertyId]);
 
@@ -231,11 +232,13 @@ export default function ResidentsPage() {
   }
 
   return (
-    <AppShell>
+    <>
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-slate-900">Residents & Stay Allocations</h1>
-          <p className="text-sm text-slate-500">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
+            Residents & Stay Allocations
+          </h1>
+          <p className="text-sm text-zinc-500">
             Onboard residents, run atomic bed allocations/transfers, and import spreadsheets via CSV.
           </p>
         </div>
@@ -245,9 +248,9 @@ export default function ResidentsPage() {
               setShowImport(!showImport);
               setShowOnboard(false);
             }}
-            className="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-50 text-slate-800 text-sm font-medium rounded-lg flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
           >
-            <Upload className="w-4 h-4" />
+            <Upload className="w-4 h-4 text-zinc-500" />
             CSV Import
           </button>
           <button
@@ -255,7 +258,7 @@ export default function ResidentsPage() {
               setShowOnboard(!showOnboard);
               setShowImport(false);
             }}
-            className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
           >
             <UserPlus className="w-4 h-4" />
             Onboard Resident
@@ -264,7 +267,7 @@ export default function ResidentsPage() {
       </div>
 
       {error && (
-        <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm">
+        <div className="mb-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-sm">
           {error}
         </div>
       )}
@@ -274,19 +277,18 @@ export default function ResidentsPage() {
         </div>
       )}
 
-      {/* Onboard Form */}
       {showOnboard && (
         <form
           onSubmit={handleOnboard}
-          className="mb-6 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-4"
+          className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs space-y-4"
         >
-          <h2 className="font-semibold text-slate-900">New Resident Onboarding</h2>
+          <h2 className="font-semibold text-sm text-zinc-950">New Resident Onboarding</h2>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <select
               required
               value={propertyId}
               onChange={(e) => setPropertyId(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             >
               {properties.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -299,40 +301,40 @@ export default function ResidentsPage() {
               placeholder="Full Name"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             />
             <input
               required
               placeholder="Phone (e.g. 9876543210)"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             />
             <input
               type="email"
               placeholder="Email (required for portal login)"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             />
             <input
               required
               placeholder="Emergency Contact Name"
               value={emergencyName}
               onChange={(e) => setEmergencyName(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             />
             <input
               required
               placeholder="Emergency Contact Phone"
               value={emergencyPhone}
               onChange={(e) => setEmergencyPhone(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             />
             <select
               value={selectedBedId}
               onChange={(e) => setSelectedBedId(e.target.value)}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             >
               <option value="">Assign Bed Later (Prospect)</option>
               {vacantBeds.map((b) => (
@@ -344,12 +346,12 @@ export default function ResidentsPage() {
             <select
               value={kycStatus}
               onChange={(e) => setKycStatus(e.target.value as "PENDING" | "VERIFIED")}
-              className="px-3 py-2 border border-slate-300 rounded-lg text-sm text-slate-900"
+              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             >
               <option value="VERIFIED">KYC Verified</option>
               <option value="PENDING">KYC Pending</option>
             </select>
-            <label className="flex items-center gap-2 text-xs text-slate-700 px-2">
+            <label className="flex items-center gap-2 text-xs text-zinc-700 px-2">
               <input
                 type="checkbox"
                 checked={createPortalLogin}
@@ -362,13 +364,13 @@ export default function ResidentsPage() {
             <button
               type="button"
               onClick={() => setShowOnboard(false)}
-              className="px-4 py-2 text-sm text-slate-600"
+              className="px-4 py-2 text-sm text-zinc-600"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg"
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
             >
               Save & Check In
             </button>
@@ -376,15 +378,14 @@ export default function ResidentsPage() {
         </form>
       )}
 
-      {/* CSV Import Panel */}
       {showImport && (
-        <div className="mb-6 bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
+        <div className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-slate-900">Bulk CSV Migration (Dry-Run Supported)</h2>
+            <h2 className="font-semibold text-sm text-zinc-950">Bulk CSV Migration (Dry-Run Supported)</h2>
             <select
               value={propertyId}
               onChange={(e) => setPropertyId(e.target.value)}
-              className="px-3 py-1.5 border border-slate-300 rounded-lg text-xs text-slate-900"
+              className="px-3 py-1.5 border border-zinc-300 rounded-lg text-xs text-zinc-900"
             >
               {properties.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -397,10 +398,10 @@ export default function ResidentsPage() {
             rows={5}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
-            className="w-full p-3 border border-slate-300 rounded-lg font-mono text-xs text-slate-800"
+            className="w-full p-3 border border-zinc-300 rounded-lg font-mono text-xs text-zinc-800"
           />
           {dryRunResult && (
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700 space-y-1">
+            <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-lg text-xs text-zinc-700 space-y-1">
               <p className="font-semibold">
                 Dry-Run Preview: {dryRunResult.summary.readyToImport} ready •{" "}
                 {dryRunResult.summary.duplicatesSkipped} duplicate(s) skipped •{" "}
@@ -417,7 +418,7 @@ export default function ResidentsPage() {
             <button
               type="button"
               onClick={handleCsvPreview}
-              className="px-4 py-2 bg-slate-900 text-white text-xs font-medium rounded-lg"
+              className="px-4 py-2 bg-zinc-950 text-white text-xs font-medium rounded-lg"
             >
               Run Dry-Run Preview
             </button>
@@ -434,14 +435,13 @@ export default function ResidentsPage() {
         </div>
       )}
 
-      {/* Allocate / Transfer Modal */}
       {(allocateTarget || transferTarget) && (
         <form
           onSubmit={allocateTarget ? handleAllocate : handleTransfer}
-          className="mb-6 bg-indigo-50 p-4 rounded-xl border border-indigo-200 flex flex-col sm:flex-row items-end gap-3"
+          className="mb-6 bg-zinc-100 p-4 rounded-xl border border-zinc-300 flex flex-col sm:flex-row items-end gap-3"
         >
           <div className="flex-1 w-full">
-            <label className="block text-xs font-semibold text-indigo-900 mb-1">
+            <label className="block text-xs font-semibold text-zinc-900 mb-1">
               {allocateTarget
                 ? `Allocate Bed for ${allocateTarget.fullName}`
                 : `Transfer ${transferTarget?.fullName} from ${transferTarget?.stays[0]?.bed.bedCode}`}
@@ -450,7 +450,7 @@ export default function ResidentsPage() {
               required
               value={modalBedId}
               onChange={(e) => setModalBedId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm text-slate-900"
+              className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
             >
               <option value="">Select Vacant Bed...</option>
               {vacantBeds.map((b) => (
@@ -462,14 +462,14 @@ export default function ResidentsPage() {
           </div>
           {transferTarget && (
             <div className="flex-1 w-full">
-              <label className="block text-xs font-semibold text-indigo-900 mb-1">
+              <label className="block text-xs font-semibold text-zinc-900 mb-1">
                 Transfer Reason
               </label>
               <input
                 required
                 value={transferReason}
                 onChange={(e) => setTransferReason(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-indigo-300 rounded-lg text-sm text-slate-900"
+                className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
               />
             </div>
           )}
@@ -480,13 +480,13 @@ export default function ResidentsPage() {
                 setAllocateTarget(null);
                 setTransferTarget(null);
               }}
-              className="px-3 py-2 text-xs text-slate-600"
+              className="px-3 py-2 text-xs text-zinc-600"
             >
               Cancel
             </button>
             <button
               type="submit"
-              className="px-4 py-2 bg-indigo-600 text-white text-xs font-medium rounded-lg"
+              className="px-4 py-2 bg-zinc-950 text-white text-xs font-medium rounded-lg"
             >
               Confirm
             </button>
@@ -494,101 +494,104 @@ export default function ResidentsPage() {
         </form>
       )}
 
-      {/* Residents Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-x-auto shadow-sm">
-        <table className="w-full text-sm text-left">
-          <thead className="bg-slate-50 text-slate-600 text-xs uppercase border-b border-slate-200">
-            <tr>
-              <th className="px-4 py-3">Resident</th>
-              <th className="px-4 py-3">Property / Bed</th>
-              <th className="px-4 py-3">KYC</th>
-              <th className="px-4 py-3">Status</th>
-              <th className="px-4 py-3 text-right">Actions</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {residents.length === 0 ? (
+      {loading ? (
+        <TableSkeleton rows={5} cols={5} />
+      ) : (
+        <div className="bg-white rounded-xl border border-zinc-200/80 overflow-x-auto shadow-xs">
+          <table className="w-full text-sm text-left">
+            <thead className="bg-zinc-50/80 text-zinc-500 text-[11px] font-semibold uppercase tracking-wider border-b border-zinc-200/80">
               <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-slate-500">
-                  No residents yet. Click &ldquo;Onboard Resident&rdquo; or import via CSV.
-                </td>
+                <th className="px-4 py-3">Resident</th>
+                <th className="px-4 py-3">Property / Bed</th>
+                <th className="px-4 py-3">KYC</th>
+                <th className="px-4 py-3">Status</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
-            ) : (
-              residents.map((r) => {
-                const activeStay = r.stays[0];
-                return (
-                  <tr key={r.id} className="hover:bg-slate-50">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-slate-900">{r.fullName}</p>
-                      <p className="text-xs text-slate-500">
-                        {r.phone} {r.email ? `• ${r.email}` : ""}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-slate-800">{r.property.name}</p>
-                      {activeStay ? (
-                        <p className="text-xs font-medium text-indigo-700">
-                          Bed {activeStay.bed.bedCode} (Room {activeStay.bed.room.roomNumber})
+            </thead>
+            <tbody className="divide-y divide-zinc-100">
+              {residents.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                    No residents yet. Click &ldquo;Onboard Resident&rdquo; or import via CSV.
+                  </td>
+                </tr>
+              ) : (
+                residents.map((r) => {
+                  const activeStay = r.stays[0];
+                  return (
+                    <tr key={r.id} className="hover:bg-zinc-50/70 transition-colors">
+                      <td className="px-4 py-3.5">
+                        <p className="font-medium text-zinc-900">{r.fullName}</p>
+                        <p className="text-xs text-zinc-500">
+                          {r.phone} {r.email ? `• ${r.email}` : ""}
                         </p>
-                      ) : (
-                        <p className="text-xs text-slate-400">No active bed</p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={`text-xs px-2 py-0.5 rounded font-medium ${
-                          r.kycStatus === "VERIFIED"
-                            ? "bg-emerald-50 text-emerald-700"
-                            : "bg-amber-50 text-amber-700"
-                        }`}
-                      >
-                        {r.kycStatus}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="text-xs font-semibold text-slate-700">{r.status}</span>
-                    </td>
-                    <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                      {!activeStay && r.status !== "CHECKED_OUT" && (
-                        <button
-                          onClick={() => {
-                            setAllocateTarget(r);
-                            setTransferTarget(null);
-                            loadVacantBeds(r.property.id);
-                          }}
-                          className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-medium"
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <p className="text-zinc-800">{r.property.name}</p>
+                        {activeStay ? (
+                          <p className="text-xs font-medium text-zinc-900">
+                            Bed {activeStay.bed.bedCode} (Room {activeStay.bed.room.roomNumber})
+                          </p>
+                        ) : (
+                          <p className="text-xs text-zinc-400">No active bed</p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span
+                          className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                            r.kycStatus === "VERIFIED"
+                              ? "bg-emerald-50 text-emerald-700"
+                              : "bg-amber-50 text-amber-700"
+                          }`}
                         >
-                          <BedDouble className="w-3.5 h-3.5" /> Allocate
-                        </button>
-                      )}
-                      {activeStay && (
-                        <>
+                          {r.kycStatus}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3.5">
+                        <span className="text-xs font-medium text-zinc-700">{r.status}</span>
+                      </td>
+                      <td className="px-4 py-3.5 text-right space-x-2 whitespace-nowrap">
+                        {!activeStay && r.status !== "CHECKED_OUT" && (
                           <button
                             onClick={() => {
-                              setTransferTarget(r);
-                              setAllocateTarget(null);
+                              setAllocateTarget(r);
+                              setTransferTarget(null);
                               loadVacantBeds(r.property.id);
                             }}
-                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-slate-200 text-slate-700 hover:bg-slate-100 font-medium"
+                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 font-medium"
                           >
-                            <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
+                            <BedDouble className="w-3.5 h-3.5" /> Allocate
                           </button>
-                          <Link
-                            href={`/billing?residentId=${r.id}`}
-                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium"
-                          >
-                            Ledger & Checkout
-                          </Link>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
-      </div>
-    </AppShell>
+                        )}
+                        {activeStay && (
+                          <>
+                            <button
+                              onClick={() => {
+                                setTransferTarget(r);
+                                setAllocateTarget(null);
+                                loadVacantBeds(r.property.id);
+                              }}
+                              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
+                            >
+                              <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
+                            </button>
+                            <Link
+                              href={`/billing?residentId=${r.id}`}
+                              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium"
+                            >
+                              Ledger & Checkout
+                            </Link>
+                          </>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
