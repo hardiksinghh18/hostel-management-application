@@ -8,7 +8,16 @@ import { FormField } from "@/components/FormField";
 import { LoadingButton } from "@/components/LoadingButton";
 import { CheckCircle2, Plus, Utensils, Zap, Sparkles, Package, ClipboardList } from "lucide-react";
 
+const FACILITY_TABS = [
+  { id: "mess" as const, label: "Mess & Meals", icon: Utensils, roles: ["OWNER", "ADMIN", "MESS_STAFF"] },
+  { id: "utilities" as const, label: "Utilities & Splits", icon: Zap, roles: ["OWNER", "ADMIN", "ACCOUNTANT"] },
+  { id: "housekeeping" as const, label: "Housekeeping", icon: Sparkles, roles: ["OWNER", "ADMIN", "HOUSEKEEPING"] },
+  { id: "assets" as const, label: "Assets & Stock", icon: Package, roles: ["OWNER", "ADMIN", "MAINTENANCE", "HOUSEKEEPING"] },
+  { id: "inspections" as const, label: "Inspections", icon: ClipboardList, roles: ["OWNER", "ADMIN", "WARDEN"] },
+];
+
 export default function FacilitiesPage() {
+  const [userRole, setUserRole] = useState<string>("");
   const [tab, setTab] = useState<"mess" | "utilities" | "housekeeping" | "assets" | "inspections">("mess");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -67,13 +76,30 @@ export default function FacilitiesPage() {
 
   const loadAll = useCallback(async () => {
     try {
+      const meRes = await fetch("/api/auth/me");
+      let role = "";
+      if (meRes.ok) {
+        const me = await meRes.json();
+        role = me.user?.role ?? "";
+        setUserRole(role);
+        const allowed = FACILITY_TABS.filter((t) => t.roles.includes(role));
+        if (allowed.length > 0 && !allowed.some((t) => t.id === tab)) {
+          setTab(allowed[0].id);
+        }
+      }
+
+      const can = (tabId: string) => {
+        const cfg = FACILITY_TABS.find((t) => t.id === tabId);
+        return !role || Boolean(cfg?.roles.includes(role));
+      };
+
       const [pRes, messRes, uRes, hRes, aRes, iRes] = await Promise.all([
         fetch("/api/properties"),
-        fetch(`/api/mess?date=${today}`),
-        fetch("/api/utilities"),
-        fetch("/api/housekeeping"),
-        fetch("/api/assets"),
-        fetch("/api/inspections"),
+        can("mess") ? fetch(`/api/mess?date=${today}`) : Promise.resolve(null),
+        can("utilities") ? fetch("/api/utilities") : Promise.resolve(null),
+        can("housekeeping") ? fetch("/api/housekeeping") : Promise.resolve(null),
+        can("assets") ? fetch("/api/assets") : Promise.resolve(null),
+        can("inspections") ? fetch("/api/inspections") : Promise.resolve(null),
       ]);
       let activeProp = propertyId;
       if (pRes.ok) {
@@ -95,19 +121,19 @@ export default function FacilitiesPage() {
           }
         }
       }
-      if (messRes.ok) {
+      if (messRes && messRes.ok) {
         const m = await messRes.json();
         setMenus(m.menus);
         setMealCounts(m.counts);
       }
-      if (uRes.ok) setReadings((await uRes.json()).readings);
-      if (hRes.ok) setTasks((await hRes.json()).tasks);
-      if (aRes.ok) setAssets((await aRes.json()).assets);
-      if (iRes.ok) setInspections((await iRes.json()).inspections);
+      if (uRes && uRes.ok) setReadings((await uRes.json()).readings);
+      if (hRes && hRes.ok) setTasks((await hRes.json()).tasks);
+      if (aRes && aRes.ok) setAssets((await aRes.json()).assets);
+      if (iRes && iRes.ok) setInspections((await iRes.json()).inspections);
     } finally {
       setLoading(false);
     }
-  }, [propertyId, mRoomId, today]);
+  }, [propertyId, mRoomId, today, tab]);
 
   useEffect(() => {
     loadAll();
@@ -285,6 +311,10 @@ export default function FacilitiesPage() {
   }
 
   const allBeds = rooms.flatMap((r) => r.beds);
+  const visibleTabs = userRole
+    ? FACILITY_TABS.filter((t) => t.roles.includes(userRole))
+    : FACILITY_TABS;
+  const activeTab = visibleTabs.some((t) => t.id === tab) ? tab : (visibleTabs[0]?.id ?? "assets");
 
   return (
     <>
@@ -298,27 +328,27 @@ export default function FacilitiesPage() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          {tab === "mess" && (
+          {activeTab === "mess" && (
             <button onClick={() => setShowMenuModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Set Menu
             </button>
           )}
-          {tab === "utilities" && (
+          {activeTab === "utilities" && (
             <button onClick={() => setShowMeterModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Record Meter
             </button>
           )}
-          {tab === "housekeeping" && (
+          {activeTab === "housekeeping" && (
             <button onClick={() => setShowTaskModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> New Cleaning Task
             </button>
           )}
-          {tab === "assets" && (
+          {activeTab === "assets" && (
             <button onClick={() => setShowAssetModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Add Asset
             </button>
           )}
-          {tab === "inspections" && (
+          {activeTab === "inspections" && (
             <button onClick={() => setShowInspModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Log Inspection
             </button>
@@ -334,20 +364,14 @@ export default function FacilitiesPage() {
       )}
 
       <div className="flex gap-2 border-b border-zinc-200 mb-5 overflow-x-auto">
-        {[
-          { id: "mess", label: "Mess & Meals", icon: Utensils },
-          { id: "utilities", label: "Utilities & Splits", icon: Zap },
-          { id: "housekeeping", label: "Housekeeping", icon: Sparkles },
-          { id: "assets", label: "Assets & Stock", icon: Package },
-          { id: "inspections", label: "Inspections", icon: ClipboardList },
-        ].map((t) => {
+        {visibleTabs.map((t) => {
           const Icon = t.icon;
           return (
             <button
               key={t.id}
-              onClick={() => setTab(t.id as typeof tab)}
+              onClick={() => setTab(t.id)}
               className={`px-4 py-2.5 text-sm font-medium border-b-2 whitespace-nowrap flex items-center gap-1.5 transition ${
-                tab === t.id
+                activeTab === t.id
                   ? "border-zinc-950 text-zinc-950"
                   : "border-transparent text-zinc-500 hover:text-zinc-900"
               }`}
@@ -494,7 +518,7 @@ export default function FacilitiesPage() {
         <TableSkeleton rows={4} cols={4} />
       ) : (
         <>
-          {tab === "mess" && (
+          {activeTab === "mess" && (
             <div className="space-y-5">
               <div className="grid grid-cols-3 gap-4">
                 {(["BREAKFAST", "LUNCH", "DINNER"] as const).map((m) => (
@@ -527,7 +551,7 @@ export default function FacilitiesPage() {
             </div>
           )}
 
-          {tab === "utilities" && (
+          {activeTab === "utilities" && (
             <div className="bg-white rounded-xl border border-zinc-200/80 overflow-x-auto shadow-xs">
               <table className="w-full text-sm text-left">
                 <thead className="bg-zinc-50/80 text-zinc-500 text-[11px] font-semibold uppercase border-b border-zinc-200/80">
@@ -554,7 +578,7 @@ export default function FacilitiesPage() {
             </div>
           )}
 
-          {tab === "housekeeping" && (
+          {activeTab === "housekeeping" && (
             <div className="bg-white rounded-xl border border-zinc-200/80 overflow-x-auto shadow-xs">
               <table className="w-full text-sm text-left">
                 <thead className="bg-zinc-50/80 text-zinc-500 text-[11px] font-semibold uppercase border-b border-zinc-200/80">
@@ -593,7 +617,7 @@ export default function FacilitiesPage() {
             </div>
           )}
 
-          {tab === "assets" && (
+          {activeTab === "assets" && (
             <div className="bg-white rounded-xl border border-zinc-200/80 overflow-x-auto shadow-xs">
               <table className="w-full text-sm text-left">
                 <thead className="bg-zinc-50/80 text-zinc-500 text-[11px] font-semibold uppercase border-b border-zinc-200/80">
@@ -625,7 +649,7 @@ export default function FacilitiesPage() {
             </div>
           )}
 
-          {tab === "inspections" && (
+          {activeTab === "inspections" && (
             <div className="bg-white rounded-xl border border-zinc-200/80 overflow-x-auto shadow-xs">
               <table className="w-full text-sm text-left">
                 <thead className="bg-zinc-50/80 text-zinc-500 text-[11px] font-semibold uppercase border-b border-zinc-200/80">
