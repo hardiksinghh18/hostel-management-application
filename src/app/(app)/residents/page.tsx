@@ -3,7 +3,18 @@
 import React, { useEffect, useState, useCallback } from "react";
 import Link from "next/link";
 import { TableSkeleton } from "@/components/Skeleton";
-import { UserPlus, Upload, ArrowRightLeft, BedDouble, CheckCircle2 } from "lucide-react";
+import { FormField, inputTone } from "@/components/FormField";
+import { Modal } from "@/components/Modal";
+import { LoadingButton } from "@/components/LoadingButton";
+import {
+  residentOnboardFormSchema,
+  residentEditFormSchema,
+  allocateBedFormSchema,
+  transferBedFormSchema,
+  validateWithZod,
+  type FieldErrors,
+} from "@/lib/validations";
+import { UserPlus, Upload, ArrowRightLeft, BedDouble, CheckCircle2, Pencil } from "lucide-react";
 
 interface PropertyOption {
   id: string;
@@ -22,7 +33,9 @@ interface ResidentItem {
   fullName: string;
   phone: string;
   email: string | null;
-  kycStatus: string;
+  emergencyContactName: string;
+  emergencyContactPhone: string;
+  kycStatus: "PENDING" | "VERIFIED" | "REJECTED";
   agreementSigned: boolean;
   status: string;
   property: { id: string; name: string };
@@ -39,11 +52,23 @@ export default function ResidentsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const [onboardErrors, setOnboardErrors] = useState<FieldErrors>({});
+  const [modalErrors, setModalErrors] = useState<FieldErrors>({});
+  const [submitting, setSubmitting] = useState(false);
 
   const [showOnboard, setShowOnboard] = useState(false);
   const [showImport, setShowImport] = useState(false);
   const [allocateTarget, setAllocateTarget] = useState<ResidentItem | null>(null);
   const [transferTarget, setTransferTarget] = useState<ResidentItem | null>(null);
+  const [editTarget, setEditTarget] = useState<ResidentItem | null>(null);
+  const [editFullName, setEditFullName] = useState("");
+  const [editPhone, setEditPhone] = useState("");
+  const [editEmail, setEditEmail] = useState("");
+  const [editEmergencyName, setEditEmergencyName] = useState("");
+  const [editEmergencyPhone, setEditEmergencyPhone] = useState("");
+  const [editKycStatus, setEditKycStatus] = useState<"PENDING" | "VERIFIED" | "REJECTED">("PENDING");
+  const [editAgreementSigned, setEditAgreementSigned] = useState(false);
+  const [editErrors, setEditErrors] = useState<FieldErrors>({});
 
   const [propertyId, setPropertyId] = useState("");
   const [fullName, setFullName] = useState("");
@@ -123,112 +148,219 @@ export default function ResidentsPage() {
     e.preventDefault();
     setError("");
     setSuccessMsg("");
-    const res = await fetch("/api/residents", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        propertyId,
-        fullName,
-        phone,
-        email: email || undefined,
-        emergencyContactName: emergencyName,
-        emergencyContactPhone: emergencyPhone,
-        kycStatus,
-        agreementSigned,
-        createPortalLogin: Boolean(createPortalLogin && email),
-        bedId: selectedBedId || undefined,
-      }),
+    const parsed = validateWithZod(residentOnboardFormSchema, {
+      propertyId,
+      fullName,
+      phone,
+      email,
+      emergencyContactName: emergencyName,
+      emergencyContactPhone: emergencyPhone,
+      kycStatus,
+      createPortalLogin,
+      bedId: selectedBedId,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to onboard resident");
+    if (!parsed.success) {
+      setOnboardErrors(parsed.fieldErrors);
       return;
     }
-    setShowOnboard(false);
-    setFullName("");
-    setPhone("");
-    setEmail("");
-    setEmergencyName("");
-    setEmergencyPhone("");
-    setSelectedBedId("");
-    setSuccessMsg("Resident onboarded successfully.");
-    await loadAll();
-    if (propertyId) await loadVacantBeds(propertyId);
+    setOnboardErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/residents", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          propertyId: parsed.data.propertyId,
+          fullName: parsed.data.fullName,
+          phone: parsed.data.phone,
+          email: parsed.data.email || undefined,
+          emergencyContactName: parsed.data.emergencyContactName,
+          emergencyContactPhone: parsed.data.emergencyContactPhone,
+          kycStatus: parsed.data.kycStatus,
+          agreementSigned,
+          createPortalLogin: Boolean(parsed.data.createPortalLogin && parsed.data.email),
+          bedId: parsed.data.bedId || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to onboard resident");
+        return;
+      }
+      setShowOnboard(false);
+      setFullName("");
+      setPhone("");
+      setEmail("");
+      setEmergencyName("");
+      setEmergencyPhone("");
+      setSelectedBedId("");
+      setSuccessMsg("Resident onboarded successfully.");
+      await loadAll();
+      if (propertyId) await loadVacantBeds(propertyId);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleCsvPreview() {
     setError("");
-    const res = await fetch("/api/residents/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ propertyId, dryRun: true, csvText }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "CSV validation failed");
-      return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/residents/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ propertyId, dryRun: true, csvText }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "CSV validation failed");
+        return;
+      }
+      setDryRunResult(data);
+    } finally {
+      setSubmitting(false);
     }
-    setDryRunResult(data);
   }
 
   async function handleCsvCommit() {
     setError("");
-    const res = await fetch("/api/residents/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ propertyId, dryRun: false, csvText }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "CSV import failed");
-      return;
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/residents/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ propertyId, dryRun: false, csvText }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "CSV import failed");
+        return;
+      }
+      setShowImport(false);
+      setDryRunResult(null);
+      setSuccessMsg(`Imported ${data.importedCount} resident(s) (${data.duplicatesSkipped} duplicates skipped).`);
+      await loadAll();
+    } finally {
+      setSubmitting(false);
     }
-    setShowImport(false);
-    setDryRunResult(null);
-    setSuccessMsg(`Imported ${data.importedCount} resident(s) (${data.duplicatesSkipped} duplicates skipped).`);
-    await loadAll();
   }
 
   async function handleAllocate(e: React.FormEvent) {
     e.preventDefault();
     if (!allocateTarget) return;
     setError("");
-    const res = await fetch("/api/stays/allocate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ residentId: allocateTarget.id, bedId: modalBedId }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Bed allocation failed");
+    const parsed = validateWithZod(allocateBedFormSchema, { bedId: modalBedId });
+    if (!parsed.success) {
+      setModalErrors(parsed.fieldErrors);
       return;
     }
-    setAllocateTarget(null);
-    setModalBedId("");
-    setSuccessMsg("Bed allocated atomically.");
-    await loadAll();
-    if (propertyId) await loadVacantBeds(propertyId);
+    setModalErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/stays/allocate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ residentId: allocateTarget.id, bedId: parsed.data.bedId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Bed allocation failed");
+        return;
+      }
+      setAllocateTarget(null);
+      setModalBedId("");
+      setSuccessMsg("Bed allocated atomically.");
+      await loadAll();
+      if (propertyId) await loadVacantBeds(propertyId);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleTransfer(e: React.FormEvent) {
     e.preventDefault();
     if (!transferTarget || !transferTarget.stays[0]) return;
     setError("");
-    const res = await fetch(`/api/stays/${transferTarget.stays[0].id}/transfer`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ targetBedId: modalBedId, reason: transferReason }),
+    const parsed = validateWithZod(transferBedFormSchema, {
+      targetBedId: modalBedId,
+      reason: transferReason,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Bed transfer failed");
+    if (!parsed.success) {
+      setModalErrors(parsed.fieldErrors);
       return;
     }
-    setTransferTarget(null);
-    setModalBedId("");
-    setSuccessMsg("Resident transferred to new bed. Previous bed marked for cleaning.");
-    await loadAll();
-    if (propertyId) await loadVacantBeds(propertyId);
+    setModalErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/stays/${transferTarget.stays[0].id}/transfer`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Bed transfer failed");
+        return;
+      }
+      setTransferTarget(null);
+      setModalBedId("");
+      setSuccessMsg("Resident transferred to new bed. Previous bed marked for cleaning.");
+      await loadAll();
+      if (propertyId) await loadVacantBeds(propertyId);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  function openEditModal(r: ResidentItem) {
+    setEditTarget(r);
+    setEditFullName(r.fullName);
+    setEditPhone(r.phone);
+    setEditEmail(r.email ?? "");
+    setEditEmergencyName(r.emergencyContactName);
+    setEditEmergencyPhone(r.emergencyContactPhone);
+    setEditKycStatus(r.kycStatus);
+    setEditAgreementSigned(r.agreementSigned);
+    setEditErrors({});
+    setError("");
+  }
+
+  async function handleEditResident(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editTarget) return;
+    setError("");
+    const parsed = validateWithZod(residentEditFormSchema, {
+      fullName: editFullName,
+      phone: editPhone,
+      email: editEmail,
+      emergencyContactName: editEmergencyName,
+      emergencyContactPhone: editEmergencyPhone,
+      kycStatus: editKycStatus,
+      agreementSigned: editAgreementSigned,
+    });
+    if (!parsed.success) {
+      setEditErrors(parsed.fieldErrors);
+      return;
+    }
+    setEditErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/residents/${editTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to update resident");
+        return;
+      }
+      setEditTarget(null);
+      setSuccessMsg("Resident profile & KYC updated.");
+      await loadAll();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -257,6 +389,7 @@ export default function ResidentsPage() {
             onClick={() => {
               setShowOnboard(!showOnboard);
               setShowImport(false);
+              setOnboardErrors({});
             }}
             className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
           >
@@ -277,18 +410,140 @@ export default function ResidentsPage() {
         </div>
       )}
 
-      {showOnboard && (
-        <form
-          onSubmit={handleOnboard}
-          className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs space-y-4"
-        >
-          <h2 className="font-semibold text-sm text-zinc-950">New Resident Onboarding</h2>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <Modal
+        open={showOnboard}
+        onClose={() => setShowOnboard(false)}
+        title="New Resident Onboarding"
+        description="Register a resident, verify KYC, and optionally assign a vacant bed."
+        maxWidthClass="max-w-2xl"
+      >
+        <form noValidate onSubmit={handleOnboard} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+            <FormField label="Property" required error={onboardErrors.propertyId}>
+              <select
+                value={propertyId}
+                onChange={(e) => setPropertyId(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(onboardErrors.propertyId)}`}
+              >
+                {properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Full Name" required error={onboardErrors.fullName}>
+              <input
+                placeholder="Resident full name"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(onboardErrors.fullName)}`}
+              />
+            </FormField>
+            <FormField label="Phone" required error={onboardErrors.phone}>
+              <input
+                placeholder="e.g. 9876543210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(onboardErrors.phone)}`}
+              />
+            </FormField>
+            <FormField label="Email" required={createPortalLogin} error={onboardErrors.email}>
+              <input
+                type="email"
+                placeholder="resident@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(onboardErrors.email)}`}
+              />
+            </FormField>
+            <FormField label="Emergency Contact Name" required error={onboardErrors.emergencyContactName}>
+              <input
+                placeholder="Guardian / Parent name"
+                value={emergencyName}
+                onChange={(e) => setEmergencyName(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(onboardErrors.emergencyContactName)}`}
+              />
+            </FormField>
+            <FormField label="Emergency Contact Phone" required error={onboardErrors.emergencyContactPhone}>
+              <input
+                placeholder="Guardian phone"
+                value={emergencyPhone}
+                onChange={(e) => setEmergencyPhone(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(onboardErrors.emergencyContactPhone)}`}
+              />
+            </FormField>
+            <FormField label="Bed Assignment">
+              <select
+                value={selectedBedId}
+                onChange={(e) => setSelectedBedId(e.target.value)}
+                className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              >
+                <option value="">Assign Bed Later (Prospect)</option>
+                {vacantBeds.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    Bed {b.bedCode} (Room {b.roomNumber})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="KYC Status" required>
+              <select
+                value={kycStatus}
+                onChange={(e) => setKycStatus(e.target.value as "PENDING" | "VERIFIED")}
+                className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              >
+                <option value="VERIFIED">KYC Verified</option>
+                <option value="PENDING">KYC Pending</option>
+              </select>
+            </FormField>
+          </div>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={createPortalLogin}
+              onChange={(e) => setCreatePortalLogin(e.target.checked)}
+              className="w-4 h-4 rounded border-zinc-300 accent-zinc-950"
+            />
+            <span className="text-xs font-medium text-zinc-800">
+              Create Resident Portal Login (initial password: <code className="font-mono">Password123!</code>)
+            </span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowOnboard(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Saving..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+            >
+              Save & Check In
+            </LoadingButton>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={showImport}
+        onClose={() => setShowImport(false)}
+        title="Bulk CSV Migration"
+        description="Preview and validate resident records before importing."
+        maxWidthClass="max-w-2xl"
+      >
+        <div className="space-y-4">
+          <FormField label="Target Property" required>
             <select
-              required
               value={propertyId}
               onChange={(e) => setPropertyId(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
             >
               {properties.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -296,110 +551,15 @@ export default function ResidentsPage() {
                 </option>
               ))}
             </select>
-            <input
-              required
-              placeholder="Full Name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+          </FormField>
+          <FormField label="CSV Content" required>
+            <textarea
+              rows={6}
+              value={csvText}
+              onChange={(e) => setCsvText(e.target.value)}
+              className="w-full p-3 border border-zinc-300 rounded-lg font-mono text-xs text-zinc-800"
             />
-            <input
-              required
-              placeholder="Phone (e.g. 9876543210)"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <input
-              type="email"
-              placeholder="Email (required for portal login)"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <input
-              required
-              placeholder="Emergency Contact Name"
-              value={emergencyName}
-              onChange={(e) => setEmergencyName(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <input
-              required
-              placeholder="Emergency Contact Phone"
-              value={emergencyPhone}
-              onChange={(e) => setEmergencyPhone(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <select
-              value={selectedBedId}
-              onChange={(e) => setSelectedBedId(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            >
-              <option value="">Assign Bed Later (Prospect)</option>
-              {vacantBeds.map((b) => (
-                <option key={b.id} value={b.id}>
-                  Bed {b.bedCode} (Room {b.roomNumber})
-                </option>
-              ))}
-            </select>
-            <select
-              value={kycStatus}
-              onChange={(e) => setKycStatus(e.target.value as "PENDING" | "VERIFIED")}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            >
-              <option value="VERIFIED">KYC Verified</option>
-              <option value="PENDING">KYC Pending</option>
-            </select>
-            <label className="flex items-center gap-2 text-xs text-zinc-700 px-2">
-              <input
-                type="checkbox"
-                checked={createPortalLogin}
-                onChange={(e) => setCreatePortalLogin(e.target.checked)}
-              />
-              Create Resident Portal Login (Password123!)
-            </label>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowOnboard(false)}
-              className="px-4 py-2 text-sm text-zinc-600"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
-            >
-              Save & Check In
-            </button>
-          </div>
-        </form>
-      )}
-
-      {showImport && (
-        <div className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold text-sm text-zinc-950">Bulk CSV Migration (Dry-Run Supported)</h2>
-            <select
-              value={propertyId}
-              onChange={(e) => setPropertyId(e.target.value)}
-              className="px-3 py-1.5 border border-zinc-300 rounded-lg text-xs text-zinc-900"
-            >
-              {properties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  Target: {p.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <textarea
-            rows={5}
-            value={csvText}
-            onChange={(e) => setCsvText(e.target.value)}
-            className="w-full p-3 border border-zinc-300 rounded-lg font-mono text-xs text-zinc-800"
-          />
+          </FormField>
           {dryRunResult && (
             <div className="p-3 bg-zinc-50 border border-zinc-200 rounded-lg text-xs text-zinc-700 space-y-1">
               <p className="font-semibold">
@@ -414,43 +574,169 @@ export default function ResidentsPage() {
               ))}
             </div>
           )}
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
+              onClick={() => setShowImport(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
+              type="button"
+              loading={submitting}
+              loadingText="Validating..."
               onClick={handleCsvPreview}
-              className="px-4 py-2 bg-zinc-950 text-white text-xs font-medium rounded-lg"
+              className="px-4 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg"
             >
               Run Dry-Run Preview
-            </button>
+            </LoadingButton>
             {dryRunResult && dryRunResult.summary.readyToImport > 0 && (
-              <button
+              <LoadingButton
                 type="button"
+                loading={submitting}
+                loadingText="Importing..."
                 onClick={handleCsvCommit}
-                className="px-4 py-2 bg-emerald-600 text-white text-xs font-medium rounded-lg"
+                className="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg"
               >
                 Confirm & Import ({dryRunResult.summary.readyToImport})
-              </button>
+              </LoadingButton>
             )}
           </div>
         </div>
-      )}
+      </Modal>
 
-      {(allocateTarget || transferTarget) && (
+      <Modal
+        open={Boolean(editTarget)}
+        onClose={() => {
+          setEditTarget(null);
+          setEditErrors({});
+        }}
+        title={editTarget ? `Edit Resident — ${editTarget.fullName}` : "Edit Resident"}
+        description="Update resident contact details, agreement status, or KYC verification."
+        maxWidthClass="max-w-2xl"
+      >
+        <form noValidate onSubmit={handleEditResident} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+            <FormField label="Full Name" required error={editErrors.fullName}>
+              <input
+                value={editFullName}
+                onChange={(e) => setEditFullName(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(editErrors.fullName)}`}
+              />
+            </FormField>
+            <FormField label="Phone" required error={editErrors.phone}>
+              <input
+                value={editPhone}
+                onChange={(e) => setEditPhone(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(editErrors.phone)}`}
+              />
+            </FormField>
+            <FormField label="Email" error={editErrors.email}>
+              <input
+                type="email"
+                value={editEmail}
+                onChange={(e) => setEditEmail(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(editErrors.email)}`}
+              />
+            </FormField>
+            <FormField label="KYC Status" required error={editErrors.kycStatus}>
+              <select
+                value={editKycStatus}
+                onChange={(e) => setEditKycStatus(e.target.value as typeof editKycStatus)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(editErrors.kycStatus)}`}
+              >
+                <option value="PENDING">Pending</option>
+                <option value="VERIFIED">Verified</option>
+                <option value="REJECTED">Rejected</option>
+              </select>
+            </FormField>
+            <FormField label="Emergency Contact Name" required error={editErrors.emergencyContactName}>
+              <input
+                value={editEmergencyName}
+                onChange={(e) => setEditEmergencyName(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(editErrors.emergencyContactName)}`}
+              />
+            </FormField>
+            <FormField label="Emergency Contact Phone" required error={editErrors.emergencyContactPhone}>
+              <input
+                value={editEmergencyPhone}
+                onChange={(e) => setEditEmergencyPhone(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(editErrors.emergencyContactPhone)}`}
+              />
+            </FormField>
+          </div>
+
+          <label className="flex items-center gap-2.5 p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={editAgreementSigned}
+              onChange={(e) => setEditAgreementSigned(e.target.checked)}
+              className="w-4 h-4 rounded border-zinc-300 accent-zinc-950"
+            />
+            <span className="text-xs font-medium text-zinc-800">
+              Rental / Hostel Agreement Signed
+            </span>
+          </label>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                setEditTarget(null);
+                setEditErrors({});
+              }}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Saving..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+            >
+              Save Changes
+            </LoadingButton>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={Boolean(allocateTarget || transferTarget)}
+        onClose={() => {
+          setAllocateTarget(null);
+          setTransferTarget(null);
+          setModalErrors({});
+        }}
+        title={
+          allocateTarget
+            ? `Allocate Bed — ${allocateTarget.fullName}`
+            : `Transfer Bed — ${transferTarget?.fullName}`
+        }
+        description={
+          transferTarget
+            ? `Moving from Bed ${transferTarget.stays[0]?.bed.bedCode}. Previous bed will be marked Cleaning.`
+            : "Atomically assigns a vacant bed to this resident."
+        }
+        maxWidthClass="max-w-md"
+      >
         <form
+          noValidate
           onSubmit={allocateTarget ? handleAllocate : handleTransfer}
-          className="mb-6 bg-zinc-100 p-4 rounded-xl border border-zinc-300 flex flex-col sm:flex-row items-end gap-3"
+          className="space-y-4"
         >
-          <div className="flex-1 w-full">
-            <label className="block text-xs font-semibold text-zinc-900 mb-1">
-              {allocateTarget
-                ? `Allocate Bed for ${allocateTarget.fullName}`
-                : `Transfer ${transferTarget?.fullName} from ${transferTarget?.stays[0]?.bed.bedCode}`}
-            </label>
+          <FormField
+            label="Target Vacant Bed"
+            required
+            error={modalErrors.bedId || modalErrors.targetBedId}
+          >
             <select
-              required
               value={modalBedId}
               onChange={(e) => setModalBedId(e.target.value)}
-              className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              className={`w-full px-3 py-2 bg-white border rounded-lg text-sm text-zinc-900 ${inputTone(
+                modalErrors.bedId || modalErrors.targetBedId
+              )}`}
             >
               <option value="">Select Vacant Bed...</option>
               {vacantBeds.map((b) => (
@@ -459,40 +745,41 @@ export default function ResidentsPage() {
                 </option>
               ))}
             </select>
-          </div>
+          </FormField>
           {transferTarget && (
-            <div className="flex-1 w-full">
-              <label className="block text-xs font-semibold text-zinc-900 mb-1">
-                Transfer Reason
-              </label>
+            <FormField label="Transfer Reason" required error={modalErrors.reason}>
               <input
-                required
                 value={transferReason}
                 onChange={(e) => setTransferReason(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
+                className={`w-full px-3 py-2 bg-white border rounded-lg text-sm text-zinc-900 ${inputTone(
+                  modalErrors.reason
+                )}`}
               />
-            </div>
+            </FormField>
           )}
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
               onClick={() => {
                 setAllocateTarget(null);
                 setTransferTarget(null);
+                setModalErrors({});
               }}
-              className="px-3 py-2 text-xs text-zinc-600"
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
             >
               Cancel
             </button>
-            <button
+            <LoadingButton
               type="submit"
-              className="px-4 py-2 bg-zinc-950 text-white text-xs font-medium rounded-lg"
+              loading={submitting}
+              loadingText="Confirming..."
+              className="px-4 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg"
             >
               Confirm
-            </button>
+            </LoadingButton>
           </div>
         </form>
-      )}
+      </Modal>
 
       {loading ? (
         <TableSkeleton rows={5} cols={5} />
@@ -541,6 +828,8 @@ export default function ResidentsPage() {
                           className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
                             r.kycStatus === "VERIFIED"
                               ? "bg-emerald-50 text-emerald-700"
+                              : r.kycStatus === "REJECTED"
+                              ? "bg-rose-50 text-rose-700"
                               : "bg-amber-50 text-amber-700"
                           }`}
                         >
@@ -550,39 +839,49 @@ export default function ResidentsPage() {
                       <td className="px-4 py-3.5">
                         <span className="text-xs font-medium text-zinc-700">{r.status}</span>
                       </td>
-                      <td className="px-4 py-3.5 text-right space-x-2 whitespace-nowrap">
-                        {!activeStay && r.status !== "CHECKED_OUT" && (
+                      <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-2">
                           <button
-                            onClick={() => {
-                              setAllocateTarget(r);
-                              setTransferTarget(null);
-                              loadVacantBeds(r.property.id);
-                            }}
-                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 font-medium"
+                            onClick={() => openEditModal(r)}
+                            className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
                           >
-                            <BedDouble className="w-3.5 h-3.5" /> Allocate
+                            <Pencil className="w-3 h-3" /> Edit
                           </button>
-                        )}
-                        {activeStay && (
-                          <>
+                          {!activeStay && r.status !== "CHECKED_OUT" && (
                             <button
                               onClick={() => {
-                                setTransferTarget(r);
-                                setAllocateTarget(null);
+                                setAllocateTarget(r);
+                                setTransferTarget(null);
+                                setModalErrors({});
                                 loadVacantBeds(r.property.id);
                               }}
-                              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
+                              className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 font-medium"
                             >
-                              <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
+                              <BedDouble className="w-3.5 h-3.5" /> Allocate
                             </button>
-                            <Link
-                              href={`/billing?residentId=${r.id}`}
-                              className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium"
-                            >
-                              Ledger & Checkout
-                            </Link>
-                          </>
-                        )}
+                          )}
+                          {activeStay && (
+                            <>
+                              <button
+                                onClick={() => {
+                                  setTransferTarget(r);
+                                  setAllocateTarget(null);
+                                  setModalErrors({});
+                                  loadVacantBeds(r.property.id);
+                                }}
+                                className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
+                              >
+                                <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
+                              </button>
+                              <Link
+                                href={`/billing?residentId=${r.id}`}
+                                className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium"
+                              >
+                                Ledger & Checkout
+                              </Link>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

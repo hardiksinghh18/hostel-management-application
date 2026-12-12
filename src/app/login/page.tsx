@@ -2,7 +2,14 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Lock, Mail, User, Phone, ArrowRight } from "lucide-react";
+import { Building2, Lock, Mail, User, Phone, ArrowRight, Loader2 } from "lucide-react";
+import { FormField, inputTone } from "@/components/FormField";
+import {
+  loginFormSchema,
+  registerFormSchema,
+  validateWithZod,
+  type FieldErrors,
+} from "@/lib/validations";
 
 const DEMO_ACCOUNTS = [
   { label: "Owner", email: "owner@sunrisehostels.in", role: "OWNER" },
@@ -17,24 +24,43 @@ export default function LoginPage() {
   const [tab, setTab] = useState<"login" | "register">("login");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
 
   const [orgName, setOrgName] = useState("");
-  const [mode, setMode] = useState("PRIVATE_HOSTEL");
+  const [mode, setMode] = useState<"PG" | "PRIVATE_HOSTEL" | "COLLEGE" | "CO_LIVING">(
+    "PRIVATE_HOSTEL"
+  );
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+
+  function clearField(key: string) {
+    if (fieldErrors[key]) {
+      setFieldErrors((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
+  }
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    const parsed = validateWithZod(loginFormSchema, { email, password });
+    if (!parsed.success) {
+      setFieldErrors(parsed.fieldErrors);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify(parsed.data),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -53,18 +79,27 @@ export default function LoginPage() {
   async function handleRegister(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    const parsed = validateWithZod(registerFormSchema, {
+      organizationName: orgName,
+      mode,
+      name,
+      email,
+      phone,
+      password,
+    });
+    if (!parsed.success) {
+      setFieldErrors(parsed.fieldErrors);
+      return;
+    }
+    setFieldErrors({});
     setLoading(true);
     try {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          organizationName: orgName,
-          mode,
-          name,
-          email,
-          phone: phone || undefined,
-          password,
+          ...parsed.data,
+          phone: parsed.data.phone || undefined,
         }),
       });
       const data = await res.json();
@@ -83,6 +118,7 @@ export default function LoginPage() {
 
   async function quickDemoLogin(demoEmail: string) {
     setError("");
+    setFieldErrors({});
     setLoading(true);
     try {
       const res = await fetch("/api/auth/login", {
@@ -128,6 +164,7 @@ export default function LoginPage() {
               onClick={() => {
                 setTab("login");
                 setError("");
+                setFieldErrors({});
               }}
               className={`flex-1 py-1.5 text-xs font-medium rounded-md transition ${
                 tab === "login"
@@ -142,6 +179,7 @@ export default function LoginPage() {
               onClick={() => {
                 setTab("register");
                 setError("");
+                setFieldErrors({});
               }}
               className={`flex-1 py-1.5 text-xs font-medium rounded-md transition ${
                 tab === "register"
@@ -160,42 +198,51 @@ export default function LoginPage() {
           )}
 
           {tab === "login" ? (
-            <form onSubmit={handleLogin} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1.5">Email</label>
+            <form noValidate onSubmit={handleLogin} className="space-y-4">
+              <FormField label="Email" required error={fieldErrors.email}>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" />
                   <input
                     type="email"
-                    required
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      clearField("email");
+                    }}
                     placeholder="owner@hostel.in"
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900/15 focus:border-zinc-900 text-zinc-900"
+                    className={`w-full pl-9 pr-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                      fieldErrors.email
+                    )}`}
                   />
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1.5">Password</label>
+              </FormField>
+
+              <FormField label="Password" required error={fieldErrors.password}>
                 <div className="relative">
                   <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" />
                   <input
                     type="password"
-                    required
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearField("password");
+                    }}
                     placeholder="••••••••"
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900/15 focus:border-zinc-900 text-zinc-900"
+                    className={`w-full pl-9 pr-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                      fieldErrors.password
+                    )}`}
                   />
                 </div>
-              </div>
+              </FormField>
+
               <button
                 type="submit"
                 disabled={loading}
                 className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-60 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-2 transition"
               >
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 {loading ? "Signing in..." : "Sign In"}
-                <ArrowRight className="w-4 h-4" />
+                {!loading && <ArrowRight className="w-4 h-4" />}
               </button>
 
               <div className="pt-4 border-t border-zinc-100">
@@ -219,92 +266,110 @@ export default function LoginPage() {
               </div>
             </form>
           ) : (
-            <form onSubmit={handleRegister} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  Organization / Hostel Name
-                </label>
+            <form noValidate onSubmit={handleRegister} className="space-y-3">
+              <FormField label="Organization / Hostel Name" required error={fieldErrors.organizationName}>
                 <input
                   type="text"
-                  required
                   value={orgName}
-                  onChange={(e) => setOrgName(e.target.value)}
+                  onChange={(e) => {
+                    setOrgName(e.target.value);
+                    clearField("organizationName");
+                  }}
                   placeholder="Sunrise PG & Hostels"
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900/15 focus:border-zinc-900 text-zinc-900"
+                  className={`w-full px-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                    fieldErrors.organizationName
+                  )}`}
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  Accommodation Mode
-                </label>
+              </FormField>
+
+              <FormField label="Accommodation Mode" required error={fieldErrors.mode}>
                 <select
                   value={mode}
-                  onChange={(e) => setMode(e.target.value)}
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-zinc-900/15 focus:border-zinc-900 text-zinc-900"
+                  onChange={(e) => setMode(e.target.value as typeof mode)}
+                  className={`w-full px-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                    fieldErrors.mode
+                  )}`}
                 >
                   <option value="PRIVATE_HOSTEL">Private Hostel</option>
                   <option value="PG">PG (Paying Guest)</option>
                   <option value="CO_LIVING">Co-living Portfolio</option>
                   <option value="COLLEGE">College / Campus</option>
                 </select>
-              </div>
+              </FormField>
+
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Your Name</label>
+                <FormField label="Your Name" required error={fieldErrors.name}>
                   <div className="relative">
                     <User className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" />
                     <input
                       type="text"
-                      required
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      onChange={(e) => {
+                        setName(e.target.value);
+                        clearField("name");
+                      }}
                       placeholder="Hardik Singh"
-                      className="w-full pl-8 pr-2 py-2 text-sm border border-zinc-300 rounded-lg text-zinc-900"
+                      className={`w-full pl-8 pr-2 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                        fieldErrors.name
+                      )}`}
                     />
                   </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">Phone</label>
+                </FormField>
+                <FormField label="Phone" error={fieldErrors.phone}>
                   <div className="relative">
                     <Phone className="w-3.5 h-3.5 text-zinc-400 absolute left-2.5 top-2.5" />
                     <input
                       type="text"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
+                      onChange={(e) => {
+                        setPhone(e.target.value);
+                        clearField("phone");
+                      }}
                       placeholder="9876543210"
-                      className="w-full pl-8 pr-2 py-2 text-sm border border-zinc-300 rounded-lg text-zinc-900"
+                      className={`w-full pl-8 pr-2 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                        fieldErrors.phone
+                      )}`}
                     />
                   </div>
-                </div>
+                </FormField>
               </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Email</label>
+
+              <FormField label="Email" required error={fieldErrors.email}>
                 <input
                   type="email"
-                  required
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    clearField("email");
+                  }}
                   placeholder="owner@sunrisehostels.in"
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg text-zinc-900"
+                  className={`w-full px-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                    fieldErrors.email
+                  )}`}
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">Password</label>
+              </FormField>
+
+              <FormField label="Password" required error={fieldErrors.password}>
                 <input
                   type="password"
-                  required
-                  minLength={6}
                   value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    clearField("password");
+                  }}
                   placeholder="Min 6 characters"
-                  className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg text-zinc-900"
+                  className={`w-full px-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                    fieldErrors.password
+                  )}`}
                 />
-              </div>
+              </FormField>
+
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-60 text-white text-sm font-medium rounded-lg transition"
+                className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 disabled:opacity-60 text-white text-sm font-medium rounded-lg flex items-center justify-center gap-2 transition"
               >
+                {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                 {loading ? "Creating Organization..." : "Create Organization & Start"}
               </button>
             </form>

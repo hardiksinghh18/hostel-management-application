@@ -3,6 +3,16 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { formatINR, rupeesToPaise } from "@/lib/currency";
 import { TableSkeleton } from "@/components/Skeleton";
+import { FormField, inputTone } from "@/components/FormField";
+import { Modal } from "@/components/Modal";
+import { LoadingButton } from "@/components/LoadingButton";
+import {
+  paymentFormSchema,
+  checkoutFormSchema,
+  expenseFormSchema,
+  validateWithZod,
+  type FieldErrors,
+} from "@/lib/validations";
 import { ReceiptIndianRupee, CalendarPlus, CheckCircle2, LogOut, Wallet } from "lucide-react";
 
 interface InvoiceItem {
@@ -54,6 +64,12 @@ export default function BillingPage() {
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
 
+  const [payErrors, setPayErrors] = useState<FieldErrors>({});
+  const [checkoutErrors, setCheckoutErrors] = useState<FieldErrors>({});
+  const [expenseErrors, setExpenseErrors] = useState<FieldErrors>({});
+  const [generating, setGenerating] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
   const [billingPeriod, setBillingPeriod] = useState("2026-12");
 
   const [payTarget, setPayTarget] = useState<InvoiceItem | null>(null);
@@ -102,101 +118,157 @@ export default function BillingPage() {
   async function handleGenerateInvoices() {
     setError("");
     setSuccessMsg("");
-    const res = await fetch("/api/invoices/generate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ billingPeriod }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to generate invoices");
-      return;
+    setGenerating(true);
+    try {
+      const res = await fetch("/api/invoices/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ billingPeriod }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to generate invoices");
+        return;
+      }
+      setSuccessMsg(
+        `Billing cycle ${billingPeriod}: ${data.createdCount} invoice(s) created, ${data.skippedCount} already existed (idempotent).`
+      );
+      await loadAll();
+    } finally {
+      setGenerating(false);
     }
-    setSuccessMsg(
-      `Billing cycle ${billingPeriod}: ${data.createdCount} invoice(s) created, ${data.skippedCount} already existed (idempotent).`
-    );
-    await loadAll();
   }
 
   async function handleRecordPayment(e: React.FormEvent) {
     e.preventDefault();
     if (!payTarget) return;
     setError("");
-    const res = await fetch("/api/payments", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        residentId: payTarget.resident.id,
-        invoiceId: payTarget.id,
-        amountPaise: rupeesToPaise(Number(payAmountRupees)),
-        method: payMethod,
-        referenceNo: payRef || undefined,
-      }),
+    const parsed = validateWithZod(paymentFormSchema, {
+      amountRupees: payAmountRupees,
+      method: payMethod,
+      referenceNo: payRef,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Payment recording failed");
+    if (!parsed.success) {
+      setPayErrors(parsed.fieldErrors);
       return;
     }
-    setPayTarget(null);
-    setPayRef("");
-    setSuccessMsg("Payment recorded and ledger updated.");
-    await loadAll();
+    setPayErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/payments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          residentId: payTarget.resident.id,
+          invoiceId: payTarget.id,
+          amountPaise: rupeesToPaise(parsed.data.amountRupees),
+          method: parsed.data.method,
+          referenceNo: parsed.data.referenceNo || undefined,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Payment recording failed");
+        return;
+      }
+      setPayTarget(null);
+      setPayRef("");
+      setSuccessMsg("Payment recorded and ledger updated.");
+      await loadAll();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleCheckout(e: React.FormEvent) {
     e.preventDefault();
-    if (!checkoutStayId) return;
     setError("");
-    const deductions =
-      Number(deductionRupees) > 0
-        ? [{ reason: deductionReason, amountPaise: rupeesToPaise(Number(deductionRupees)) }]
-        : [];
-
-    const res = await fetch(`/api/stays/${checkoutStayId}/checkout`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ deductions }),
+    const parsed = validateWithZod(checkoutFormSchema, {
+      stayId: checkoutStayId,
+      deductionReason,
+      deductionRupees,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Checkout settlement failed");
+    if (!parsed.success) {
+      setCheckoutErrors(parsed.fieldErrors);
       return;
     }
-    setCheckoutStayId("");
-    setDeductionRupees(0);
-    setSuccessMsg(
-      `Checkout settled! Held: ${formatINR(data.settlement.depositHeldPaise)}, Deductions: ${formatINR(
-        data.settlement.deductionsPaise
-      )}, Refunded: ${formatINR(data.settlement.refundedPaise)}. Bed released to Cleaning.`
-    );
-    await loadAll();
+    setCheckoutErrors({});
+    setSubmitting(true);
+    try {
+      const deductions =
+        parsed.data.deductionRupees > 0
+          ? [
+              {
+                reason: parsed.data.deductionReason,
+                amountPaise: rupeesToPaise(parsed.data.deductionRupees),
+              },
+            ]
+          : [];
+
+      const res = await fetch(`/api/stays/${parsed.data.stayId}/checkout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ deductions }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Checkout settlement failed");
+        return;
+      }
+      setCheckoutStayId("");
+      setDeductionRupees(0);
+      setSuccessMsg(
+        `Checkout settled! Held: ${formatINR(data.settlement.depositHeldPaise)}, Deductions: ${formatINR(
+          data.settlement.deductionsPaise
+        )}, Refunded: ${formatINR(data.settlement.refundedPaise)}. Bed released to Cleaning.`
+      );
+      await loadAll();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleCreateExpense(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await fetch("/api/expenses", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        propertyId: expPropId,
-        category: expCategory,
-        vendor: expVendor,
-        amountPaise: rupeesToPaise(Number(expAmount)),
-        description: expDesc,
-      }),
+    const parsed = validateWithZod(expenseFormSchema, {
+      propertyId: expPropId,
+      category: expCategory,
+      vendor: expVendor,
+      amountRupees: expAmount,
+      description: expDesc,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to record expense");
+    if (!parsed.success) {
+      setExpenseErrors(parsed.fieldErrors);
       return;
     }
-    setExpVendor("");
-    setExpAmount(0);
-    setExpDesc("");
-    setSuccessMsg("Expense recorded.");
-    await loadAll();
+    setExpenseErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/expenses", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          propertyId: parsed.data.propertyId,
+          category: parsed.data.category,
+          vendor: parsed.data.vendor,
+          amountPaise: rupeesToPaise(parsed.data.amountRupees),
+          description: parsed.data.description,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to record expense");
+        return;
+      }
+      setExpVendor("");
+      setExpAmount(0);
+      setExpDesc("");
+      setSuccessMsg("Expense recorded.");
+      await loadAll();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -217,13 +289,15 @@ export default function BillingPage() {
             onChange={(e) => setBillingPeriod(e.target.value)}
             className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900 bg-white"
           />
-          <button
+          <LoadingButton
+            loading={generating}
+            loadingText="Generating..."
             onClick={handleGenerateInvoices}
-            className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
+            className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg shadow-2xs"
           >
-            <CalendarPlus className="w-4 h-4" />
+            {!generating && <CalendarPlus className="w-4 h-4" />}
             Run Billing Cycle
-          </button>
+          </LoadingButton>
         </div>
       </div>
 
@@ -259,68 +333,77 @@ export default function BillingPage() {
         ))}
       </div>
 
-      {payTarget && (
-        <form
-          onSubmit={handleRecordPayment}
-          className="mb-6 bg-zinc-100 border border-zinc-300 p-4 rounded-xl grid grid-cols-1 md:grid-cols-5 gap-3 items-end"
-        >
-          <div className="md:col-span-2">
-            <p className="text-xs font-semibold text-zinc-950">
-              Record Payment for {payTarget.resident.fullName} ({payTarget.billingPeriod})
-            </p>
-            <p className="text-xs text-zinc-600">
-              Due: {formatINR(payTarget.amountPaise - payTarget.paidPaise)}
-            </p>
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-700 mb-1">Amount (₹)</label>
+      <Modal
+        open={Boolean(payTarget)}
+        onClose={() => {
+          setPayTarget(null);
+          setPayErrors({});
+        }}
+        title={payTarget ? `Record Payment — ${payTarget.resident.fullName}` : "Record Payment"}
+        description={
+          payTarget
+            ? `Period: ${payTarget.billingPeriod} • Remaining Due: ${formatINR(
+                payTarget.amountPaise - payTarget.paidPaise
+              )}`
+            : undefined
+        }
+        maxWidthClass="max-w-md"
+      >
+        <form noValidate onSubmit={handleRecordPayment} className="space-y-4">
+          <FormField label="Amount (₹)" required error={payErrors.amountRupees}>
             <input
               type="number"
-              min={1}
-              required
               value={payAmountRupees}
               onChange={(e) => setPayAmountRupees(Number(e.target.value))}
-              className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              className={`w-full px-3 py-2 bg-white border rounded-lg text-sm text-zinc-900 ${inputTone(
+                payErrors.amountRupees
+              )}`}
             />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-700 mb-1">Method / Ref</label>
-            <div className="flex gap-1.5">
+          </FormField>
+          <div className="grid grid-cols-2 gap-3 items-start">
+            <FormField label="Payment Method" required>
               <select
                 value={payMethod}
                 onChange={(e) => setPayMethod(e.target.value as typeof payMethod)}
-                className="px-2 py-2 bg-white border border-zinc-300 rounded-lg text-xs text-zinc-900"
+                className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
               >
                 <option value="UPI">UPI</option>
                 <option value="CASH">Cash</option>
-                <option value="BANK_TRANSFER">Bank</option>
+                <option value="BANK_TRANSFER">Bank Transfer</option>
                 <option value="CARD">Card</option>
               </select>
+            </FormField>
+            <FormField label="UTR / Reference" error={payErrors.referenceNo}>
               <input
-                placeholder="UTR / Ref"
+                placeholder="Optional ref no."
                 value={payRef}
                 onChange={(e) => setPayRef(e.target.value)}
-                className="w-full px-2 py-2 bg-white border border-zinc-300 rounded-lg text-xs text-zinc-900"
+                className="w-full px-3 py-2 bg-white border border-zinc-300 rounded-lg text-sm text-zinc-900"
               />
-            </div>
+            </FormField>
           </div>
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
-              onClick={() => setPayTarget(null)}
-              className="px-3 py-2 text-xs text-zinc-600"
+              onClick={() => {
+                setPayTarget(null);
+                setPayErrors({});
+              }}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
             >
               Cancel
             </button>
-            <button
+            <LoadingButton
               type="submit"
-              className="flex-1 py-2 bg-zinc-950 text-white text-xs font-medium rounded-lg"
+              loading={submitting}
+              loadingText="Saving..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
             >
               Save Payment
-            </button>
+            </LoadingButton>
           </div>
         </form>
-      )}
+      </Modal>
 
       {loading ? (
         <TableSkeleton rows={5} cols={6} />
@@ -374,6 +457,7 @@ export default function BillingPage() {
                             <button
                               onClick={() => {
                                 setPayTarget(inv);
+                                setPayErrors({});
                                 setPayAmountRupees((inv.amountPaise - inv.paidPaise) / 100);
                               }}
                               className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 font-medium"
@@ -428,6 +512,7 @@ export default function BillingPage() {
 
           {tab === "checkout" && (
             <form
+              noValidate
               onSubmit={handleCheckout}
               className="bg-white rounded-xl border border-zinc-200/80 p-6 max-w-xl shadow-xs space-y-4"
             >
@@ -439,15 +524,13 @@ export default function BillingPage() {
                 Itemizes deductions against the held security deposit, prevents over-refunds or duplicate
                 settlements, closes the stay, and releases the bed to Cleaning.
               </p>
-              <div>
-                <label className="block text-xs font-medium text-zinc-700 mb-1">
-                  Select Active Resident Stay
-                </label>
+              <FormField label="Select Active Resident Stay" required error={checkoutErrors.stayId}>
                 <select
-                  required
                   value={checkoutStayId}
                   onChange={(e) => setCheckoutStayId(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+                  className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                    checkoutErrors.stayId
+                  )}`}
                 >
                   <option value="">Choose resident...</option>
                   {residents.map(
@@ -459,97 +542,113 @@ export default function BillingPage() {
                       )
                   )}
                 </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Deduction Reason
-                  </label>
+              </FormField>
+              <div className="grid grid-cols-2 gap-3 items-start">
+                <FormField label="Deduction Reason" required error={checkoutErrors.deductionReason}>
                   <input
                     value={deductionReason}
                     onChange={(e) => setDeductionReason(e.target.value)}
-                    className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      checkoutErrors.deductionReason
+                    )}`}
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-zinc-700 mb-1">
-                    Deduction Amount (₹)
-                  </label>
+                </FormField>
+                <FormField label="Deduction Amount (₹)" required error={checkoutErrors.deductionRupees}>
                   <input
                     type="number"
-                    min={0}
                     value={deductionRupees}
                     onChange={(e) => setDeductionRupees(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      checkoutErrors.deductionRupees
+                    )}`}
                   />
-                </div>
+                </FormField>
               </div>
-              <button
+              <LoadingButton
                 type="submit"
+                loading={submitting}
+                loadingText="Settling..."
                 className="w-full py-2.5 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
               >
                 Approve & Settle Checkout
-              </button>
+              </LoadingButton>
             </form>
           )}
 
           {tab === "expenses" && (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               <form
+                noValidate
                 onSubmit={handleCreateExpense}
                 className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3 h-fit"
               >
                 <h3 className="font-semibold text-sm text-zinc-950 flex items-center gap-2">
                   <Wallet className="w-4 h-4 text-zinc-600" /> Record Property Expense
                 </h3>
-                <select
-                  required
-                  value={expPropId}
-                  onChange={(e) => setExpPropId(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-                >
-                  {properties.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  required
-                  placeholder="Category (e.g. Electricity, Plumbing)"
-                  value={expCategory}
-                  onChange={(e) => setExpCategory(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-                />
-                <input
-                  required
-                  placeholder="Vendor Name"
-                  value={expVendor}
-                  onChange={(e) => setExpVendor(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-                />
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  placeholder="Amount (₹)"
-                  value={expAmount || ""}
-                  onChange={(e) => setExpAmount(Number(e.target.value))}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-                />
-                <input
-                  required
-                  placeholder="Description"
-                  value={expDesc}
-                  onChange={(e) => setExpDesc(e.target.value)}
-                  className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-                />
-                <button
+                <FormField label="Property" required error={expenseErrors.propertyId}>
+                  <select
+                    value={expPropId}
+                    onChange={(e) => setExpPropId(e.target.value)}
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      expenseErrors.propertyId
+                    )}`}
+                  >
+                    {properties.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                </FormField>
+                <FormField label="Category" required error={expenseErrors.category}>
+                  <input
+                    placeholder="e.g. Electricity, Plumbing"
+                    value={expCategory}
+                    onChange={(e) => setExpCategory(e.target.value)}
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      expenseErrors.category
+                    )}`}
+                  />
+                </FormField>
+                <FormField label="Vendor Name" required error={expenseErrors.vendor}>
+                  <input
+                    placeholder="Vendor Name"
+                    value={expVendor}
+                    onChange={(e) => setExpVendor(e.target.value)}
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      expenseErrors.vendor
+                    )}`}
+                  />
+                </FormField>
+                <FormField label="Amount (₹)" required error={expenseErrors.amountRupees}>
+                  <input
+                    type="number"
+                    placeholder="Amount (₹)"
+                    value={expAmount || ""}
+                    onChange={(e) => setExpAmount(Number(e.target.value))}
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      expenseErrors.amountRupees
+                    )}`}
+                  />
+                </FormField>
+                <FormField label="Description" required error={expenseErrors.description}>
+                  <input
+                    placeholder="Description"
+                    value={expDesc}
+                    onChange={(e) => setExpDesc(e.target.value)}
+                    className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(
+                      expenseErrors.description
+                    )}`}
+                  />
+                </FormField>
+                <LoadingButton
                   type="submit"
+                  loading={submitting}
+                  loadingText="Saving..."
                   className="w-full py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
                 >
                   Save Expense
-                </button>
+                </LoadingButton>
               </form>
 
               <div className="lg:col-span-2 bg-white rounded-xl border border-zinc-200/80 overflow-hidden shadow-xs">

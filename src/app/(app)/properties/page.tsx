@@ -3,6 +3,15 @@
 import React, { useEffect, useState, useCallback } from "react";
 import { formatINR, rupeesToPaise } from "@/lib/currency";
 import { BoardSkeleton } from "@/components/Skeleton";
+import { FormField, inputTone } from "@/components/FormField";
+import { Modal } from "@/components/Modal";
+import { LoadingButton } from "@/components/LoadingButton";
+import {
+  propertyFormSchema,
+  roomFormSchema,
+  validateWithZod,
+  type FieldErrors,
+} from "@/lib/validations";
 import { Plus, BedDouble, Building2, Wrench, Sparkles, CheckCircle2 } from "lucide-react";
 
 interface PropertySummary {
@@ -94,6 +103,10 @@ export default function PropertiesPage() {
   const [loading, setLoading] = useState(true);
   const [roomsLoading, setRoomsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [propErrors, setPropErrors] = useState<FieldErrors>({});
+  const [roomErrors, setRoomErrors] = useState<FieldErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [busyBedAction, setBusyBedAction] = useState<string | null>(null);
 
   const [showPropForm, setShowPropForm] = useState(false);
   const [propName, setPropName] = useState("");
@@ -151,69 +164,102 @@ export default function PropertiesPage() {
   async function handleCreateProperty(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await fetch("/api/properties", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: propName,
-        address: propAddress,
-        city: propCity,
-        totalFloors: Number(propFloors),
-      }),
+    const parsed = validateWithZod(propertyFormSchema, {
+      name: propName,
+      address: propAddress,
+      city: propCity,
+      totalFloors: propFloors,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to create property");
+    if (!parsed.success) {
+      setPropErrors(parsed.fieldErrors);
       return;
     }
-    setShowPropForm(false);
-    setPropName("");
-    setPropAddress("");
-    setPropCity("");
-    await loadProperties();
-    setSelectedPropId(data.property.id);
+    setPropErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/properties", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to create property");
+        return;
+      }
+      setShowPropForm(false);
+      setPropName("");
+      setPropAddress("");
+      setPropCity("");
+      await loadProperties();
+      setSelectedPropId(data.property.id);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleCreateRoom(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await fetch(`/api/properties/${selectedPropId}/rooms`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        roomNumber,
-        floor: Number(roomFloor),
-        roomType,
-        capacity: Number(roomCapacity),
-        defaultRentPaise: rupeesToPaise(Number(roomRent)),
-        depositPaise: rupeesToPaise(Number(roomDeposit)),
-      }),
+    const parsed = validateWithZod(roomFormSchema, {
+      roomNumber,
+      floor: roomFloor,
+      roomType,
+      capacity: roomCapacity,
+      rentRupees: roomRent,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to create room");
+    if (!parsed.success) {
+      setRoomErrors(parsed.fieldErrors);
       return;
     }
-    setShowRoomForm(false);
-    setRoomNumber("");
-    await loadRooms(selectedPropId);
-    await loadProperties();
+    setRoomErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/properties/${selectedPropId}/rooms`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomNumber: parsed.data.roomNumber,
+          floor: parsed.data.floor,
+          roomType: parsed.data.roomType,
+          capacity: parsed.data.capacity,
+          defaultRentPaise: rupeesToPaise(parsed.data.rentRupees),
+          depositPaise: rupeesToPaise(Number(roomDeposit)),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to create room");
+        return;
+      }
+      setShowRoomForm(false);
+      setRoomNumber("");
+      await loadRooms(selectedPropId);
+      await loadProperties();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function handleBedStatusChange(bedId: string, newStatus: "VACANT" | "CLEANING" | "MAINTENANCE") {
     setError("");
-    const res = await fetch(`/api/beds/${bedId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: newStatus }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Cannot update bed status");
-      return;
+    setBusyBedAction(`${bedId}:${newStatus}`);
+    try {
+      const res = await fetch(`/api/beds/${bedId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: newStatus }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Cannot update bed status");
+        return;
+      }
+      await loadRooms(selectedPropId);
+      await loadProperties();
+    } finally {
+      setBusyBedAction(null);
     }
-    await loadRooms(selectedPropId);
-    await loadProperties();
   }
 
   const activeProperty = properties.find((p) => p.id === selectedPropId);
@@ -231,7 +277,10 @@ export default function PropertiesPage() {
         </div>
         <div className="flex gap-2">
           <button
-            onClick={() => setShowPropForm(!showPropForm)}
+            onClick={() => {
+              setShowPropForm(!showPropForm);
+              setPropErrors({});
+            }}
             className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
           >
             <Plus className="w-4 h-4 text-zinc-500" />
@@ -239,7 +288,10 @@ export default function PropertiesPage() {
           </button>
           {selectedPropId && (
             <button
-              onClick={() => setShowRoomForm(!showRoomForm)}
+              onClick={() => {
+                setShowRoomForm(!showRoomForm);
+                setRoomErrors({});
+              }}
               className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
             >
               <Plus className="w-4 h-4" />
@@ -255,121 +307,141 @@ export default function PropertiesPage() {
         </div>
       )}
 
-      {showPropForm && (
-        <form
-          onSubmit={handleCreateProperty}
-          className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs grid grid-cols-1 md:grid-cols-4 gap-4"
-        >
-          <input
-            required
-            placeholder="Property Name (e.g. Koramangala Block A)"
-            value={propName}
-            onChange={(e) => setPropName(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <input
-            required
-            placeholder="Address"
-            value={propAddress}
-            onChange={(e) => setPropAddress(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <input
-            required
-            placeholder="City (e.g. Bengaluru)"
-            value={propCity}
-            onChange={(e) => setPropCity(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <div className="flex gap-2">
+      <Modal
+        open={showPropForm}
+        onClose={() => setShowPropForm(false)}
+        title="Add Property"
+        description="Configure a new hostel or PG building."
+        maxWidthClass="max-w-lg"
+      >
+        <form noValidate onSubmit={handleCreateProperty} className="space-y-4">
+          <FormField label="Property Name" required error={propErrors.name}>
             <input
-              type="number"
-              min={1}
-              max={50}
-              value={propFloors}
-              onChange={(e) => setPropFloors(Number(e.target.value))}
-              className="w-20 px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-              title="Floors"
+              placeholder="e.g. Koramangala Block A"
+              value={propName}
+              onChange={(e) => setPropName(e.target.value)}
+              className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(propErrors.name)}`}
             />
+          </FormField>
+          <FormField label="Address" required error={propErrors.address}>
+            <input
+              placeholder="Street & Locality"
+              value={propAddress}
+              onChange={(e) => setPropAddress(e.target.value)}
+              className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(propErrors.address)}`}
+            />
+          </FormField>
+          <div className="grid grid-cols-2 gap-3 items-start">
+            <FormField label="City" required error={propErrors.city}>
+              <input
+                placeholder="e.g. Bengaluru"
+                value={propCity}
+                onChange={(e) => setPropCity(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(propErrors.city)}`}
+              />
+            </FormField>
+            <FormField label="Floors" required error={propErrors.totalFloors}>
+              <input
+                type="number"
+                value={propFloors}
+                onChange={(e) => setPropFloors(Number(e.target.value))}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(propErrors.totalFloors)}`}
+              />
+            </FormField>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
             <button
-              type="submit"
-              className="flex-1 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg px-4"
+              type="button"
+              onClick={() => setShowPropForm(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
             >
-              Save
+              Cancel
             </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Saving..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+            >
+              Save Property
+            </LoadingButton>
           </div>
         </form>
-      )}
+      </Modal>
 
-      {showRoomForm && selectedPropId && (
-        <form
-          onSubmit={handleCreateRoom}
-          className="mb-6 bg-white p-5 rounded-xl border border-zinc-300 shadow-xs grid grid-cols-2 md:grid-cols-6 gap-3"
-        >
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-600 mb-1">Room No</label>
-            <input
-              required
-              placeholder="101"
-              value={roomNumber}
-              onChange={(e) => setRoomNumber(e.target.value)}
-              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
+      <Modal
+        open={showRoomForm && Boolean(selectedPropId)}
+        onClose={() => setShowRoomForm(false)}
+        title="Add Room & Beds"
+        description="Automatically generates individual bed records based on capacity."
+        maxWidthClass="max-w-lg"
+      >
+        <form noValidate onSubmit={handleCreateRoom} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3 items-start">
+            <FormField label="Room No" required error={roomErrors.roomNumber}>
+              <input
+                placeholder="101"
+                value={roomNumber}
+                onChange={(e) => setRoomNumber(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(roomErrors.roomNumber)}`}
+              />
+            </FormField>
+            <FormField label="Floor" required error={roomErrors.floor}>
+              <input
+                type="number"
+                value={roomFloor}
+                onChange={(e) => setRoomFloor(Number(e.target.value))}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(roomErrors.floor)}`}
+              />
+            </FormField>
+            <FormField label="Type" required error={roomErrors.roomType}>
+              <select
+                value={roomType}
+                onChange={(e) => setRoomType(e.target.value as typeof roomType)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(roomErrors.roomType)}`}
+              >
+                <option value="SINGLE">Single</option>
+                <option value="DOUBLE">Double</option>
+                <option value="TRIPLE">Triple</option>
+                <option value="DORMITORY">Dormitory</option>
+              </select>
+            </FormField>
+            <FormField label="Beds" required error={roomErrors.capacity}>
+              <input
+                type="number"
+                value={roomCapacity}
+                onChange={(e) => setRoomCapacity(Number(e.target.value))}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(roomErrors.capacity)}`}
+              />
+            </FormField>
           </div>
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-600 mb-1">Floor</label>
-            <input
-              type="number"
-              min={0}
-              value={roomFloor}
-              onChange={(e) => setRoomFloor(Number(e.target.value))}
-              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-600 mb-1">Type</label>
-            <select
-              value={roomType}
-              onChange={(e) => setRoomType(e.target.value as typeof roomType)}
-              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            >
-              <option value="SINGLE">Single</option>
-              <option value="DOUBLE">Double</option>
-              <option value="TRIPLE">Triple</option>
-              <option value="DORMITORY">Dormitory</option>
-            </select>
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-600 mb-1">Beds</label>
-            <input
-              type="number"
-              min={1}
-              max={20}
-              value={roomCapacity}
-              onChange={(e) => setRoomCapacity(Number(e.target.value))}
-              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-          </div>
-          <div>
-            <label className="block text-[11px] font-medium text-zinc-600 mb-1">Rent (₹/mo)</label>
+          <FormField label="Monthly Rent (₹)" required error={roomErrors.rentRupees}>
             <input
               type="number"
-              min={100}
               value={roomRent}
               onChange={(e) => setRoomRent(Number(e.target.value))}
-              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(roomErrors.rentRupees)}`}
             />
-          </div>
-          <div className="flex items-end">
+          </FormField>
+          <div className="flex justify-end gap-2 pt-2">
             <button
+              type="button"
+              onClick={() => setShowRoomForm(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
               type="submit"
-              className="w-full py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+              loading={submitting}
+              loadingText="Creating..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
             >
               Create Room
-            </button>
+            </LoadingButton>
           </div>
         </form>
-      )}
+      </Modal>
 
       {loading ? (
         <BoardSkeleton />
@@ -483,28 +555,34 @@ export default function PropertiesPage() {
                           ) : (
                             <div className="flex gap-1 mt-2.5 flex-wrap">
                               {bed.status !== "VACANT" && (
-                                <button
+                                <LoadingButton
+                                  loading={busyBedAction === `${bed.id}:VACANT`}
+                                  disabled={Boolean(busyBedAction?.startsWith(`${bed.id}:`))}
                                   onClick={() => handleBedStatusChange(bed.id, "VACANT")}
-                                  className="text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-emerald-500 hover:text-emerald-700 text-zinc-700 flex items-center gap-1 transition"
+                                  className="text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-emerald-500 hover:text-emerald-700 text-zinc-700"
                                 >
                                   <CheckCircle2 className="w-3 h-3" /> Mark Vacant
-                                </button>
+                                </LoadingButton>
                               )}
                               {bed.status !== "CLEANING" && (
-                                <button
+                                <LoadingButton
+                                  loading={busyBedAction === `${bed.id}:CLEANING`}
+                                  disabled={Boolean(busyBedAction?.startsWith(`${bed.id}:`))}
                                   onClick={() => handleBedStatusChange(bed.id, "CLEANING")}
-                                  className="text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-sky-500 hover:text-sky-700 text-zinc-700 flex items-center gap-1 transition"
+                                  className="text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-sky-500 hover:text-sky-700 text-zinc-700"
                                 >
                                   <Sparkles className="w-3 h-3" /> Cleaning
-                                </button>
+                                </LoadingButton>
                               )}
                               {bed.status !== "MAINTENANCE" && (
-                                <button
+                                <LoadingButton
+                                  loading={busyBedAction === `${bed.id}:MAINTENANCE`}
+                                  disabled={Boolean(busyBedAction?.startsWith(`${bed.id}:`))}
                                   onClick={() => handleBedStatusChange(bed.id, "MAINTENANCE")}
-                                  className="text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-rose-500 hover:text-rose-700 text-zinc-700 flex items-center gap-1 transition"
+                                  className="text-[10px] px-2 py-0.5 rounded bg-white border border-zinc-200 hover:border-rose-500 hover:text-rose-700 text-zinc-700"
                                 >
                                   <Wrench className="w-3 h-3" /> Repair
-                                </button>
+                                </LoadingButton>
                               )}
                             </div>
                           )}

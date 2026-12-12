@@ -2,6 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { TableSkeleton } from "@/components/Skeleton";
+import { FormField, inputTone } from "@/components/FormField";
+import { Modal } from "@/components/Modal";
+import { LoadingButton } from "@/components/LoadingButton";
+import { ticketFormSchema, validateWithZod, type FieldErrors } from "@/lib/validations";
 import { Plus, Wrench } from "lucide-react";
 
 interface TicketItem {
@@ -25,6 +29,9 @@ export default function MaintenancePage() {
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [busyTicketAction, setBusyTicketAction] = useState<string | null>(null);
 
   const [propertyId, setPropertyId] = useState("");
   const [title, setTitle] = useState("");
@@ -53,29 +60,51 @@ export default function MaintenancePage() {
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await fetch("/api/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ propertyId, title, category, priority, description }),
+    const parsed = validateWithZod(ticketFormSchema, {
+      propertyId,
+      title,
+      category,
+      priority,
+      description,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to create ticket");
+    if (!parsed.success) {
+      setFieldErrors(parsed.fieldErrors);
       return;
     }
-    setShowForm(false);
-    setTitle("");
-    setDescription("");
-    await loadData();
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to create ticket");
+        return;
+      }
+      setShowForm(false);
+      setTitle("");
+      setDescription("");
+      await loadData();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function updateStatus(id: string, status: TicketItem["status"]) {
-    const res = await fetch(`/api/tickets/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status }),
-    });
-    if (res.ok) await loadData();
+    setBusyTicketAction(`${id}:${status}`);
+    try {
+      const res = await fetch(`/api/tickets/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (res.ok) await loadData();
+    } finally {
+      setBusyTicketAction(null);
+    }
   }
 
   return (
@@ -90,7 +119,10 @@ export default function MaintenancePage() {
           </p>
         </div>
         <button
-          onClick={() => setShowForm(!showForm)}
+          onClick={() => {
+            setShowForm(!showForm);
+            setFieldErrors({});
+          }}
           className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
         >
           <Plus className="w-4 h-4" /> New Ticket
@@ -103,65 +135,85 @@ export default function MaintenancePage() {
         </div>
       )}
 
-      {showForm && (
-        <form
-          onSubmit={handleCreate}
-          className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs space-y-3"
-        >
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <select
-              required
-              value={propertyId}
-              onChange={(e) => setPropertyId(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            >
-              {properties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-            <input
-              required
-              placeholder="Issue Title"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <input
-              required
-              placeholder="Category (Plumbing, Electrical, Wi-Fi)"
-              value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <select
-              value={priority}
-              onChange={(e) => setPriority(e.target.value as typeof priority)}
-              className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            >
-              <option value="LOW">Low</option>
-              <option value="MEDIUM">Medium</option>
-              <option value="HIGH">High</option>
-              <option value="EMERGENCY">Emergency</option>
-            </select>
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="New Maintenance Ticket"
+        description="Log a repair request or facility issue."
+        maxWidthClass="max-w-lg"
+      >
+        <form noValidate onSubmit={handleCreate} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+            <FormField label="Property" required error={fieldErrors.propertyId}>
+              <select
+                value={propertyId}
+                onChange={(e) => setPropertyId(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.propertyId)}`}
+              >
+                {properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Priority" required error={fieldErrors.priority}>
+              <select
+                value={priority}
+                onChange={(e) => setPriority(e.target.value as typeof priority)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.priority)}`}
+              >
+                <option value="LOW">Low</option>
+                <option value="MEDIUM">Medium</option>
+                <option value="HIGH">High</option>
+                <option value="EMERGENCY">Emergency</option>
+              </select>
+            </FormField>
+            <FormField label="Issue Title" required error={fieldErrors.title}>
+              <input
+                placeholder="e.g. Geyser not heating"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.title)}`}
+              />
+            </FormField>
+            <FormField label="Category" required error={fieldErrors.category}>
+              <input
+                placeholder="Plumbing, Electrical, Wi-Fi"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.category)}`}
+              />
+            </FormField>
           </div>
-          <textarea
-            required
-            rows={2}
-            placeholder="Describe the issue..."
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
-          >
-            Submit Ticket
-          </button>
+          <FormField label="Description" required error={fieldErrors.description}>
+            <textarea
+              rows={3}
+              placeholder="Describe the issue..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.description)}`}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Submitting..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+            >
+              Submit Ticket
+            </LoadingButton>
+          </div>
         </form>
-      )}
+      </Modal>
 
       {loading ? (
         <TableSkeleton rows={4} cols={4} />
@@ -219,20 +271,24 @@ export default function MaintenancePage() {
                     {t.status}
                   </span>
                   {t.status !== "IN_PROGRESS" && t.status !== "RESOLVED" && (
-                    <button
+                    <LoadingButton
+                      loading={busyTicketAction === `${t.id}:IN_PROGRESS`}
+                      disabled={Boolean(busyTicketAction?.startsWith(`${t.id}:`))}
                       onClick={() => updateStatus(t.id, "IN_PROGRESS")}
                       className="text-xs px-2.5 py-1 rounded-md border border-zinc-200 hover:bg-zinc-50 text-zinc-700"
                     >
                       Start Work
-                    </button>
+                    </LoadingButton>
                   )}
                   {t.status !== "RESOLVED" && (
-                    <button
+                    <LoadingButton
+                      loading={busyTicketAction === `${t.id}:RESOLVED`}
+                      disabled={Boolean(busyTicketAction?.startsWith(`${t.id}:`))}
                       onClick={() => updateStatus(t.id, "RESOLVED")}
                       className="text-xs px-2.5 py-1 rounded-md bg-emerald-600 text-white hover:bg-emerald-700"
                     >
                       Resolve
-                    </button>
+                    </LoadingButton>
                   )}
                 </div>
               </div>

@@ -4,6 +4,10 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { formatINR } from "@/lib/currency";
 import { KpiSkeletonGrid, Skeleton } from "@/components/Skeleton";
+import { FormField, inputTone } from "@/components/FormField";
+import { Modal } from "@/components/Modal";
+import { LoadingButton } from "@/components/LoadingButton";
+import { announcementFormSchema, validateWithZod, type FieldErrors } from "@/lib/validations";
 import {
   BedDouble,
   IndianRupee,
@@ -43,6 +47,8 @@ export default function DashboardPage() {
   const [showNoticeForm, setShowNoticeForm] = useState(false);
   const [noticeTitle, setNoticeTitle] = useState("");
   const [noticeBody, setNoticeBody] = useState("");
+  const [noticeErrors, setNoticeErrors] = useState<FieldErrors>({});
+  const [submitting, setSubmitting] = useState(false);
 
   async function loadDashboard() {
     setLoading(true);
@@ -64,16 +70,30 @@ export default function DashboardPage() {
 
   async function handlePostAnnouncement(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/announcements", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title: noticeTitle, body: noticeBody }),
+    const parsed = validateWithZod(announcementFormSchema, {
+      title: noticeTitle,
+      body: noticeBody,
     });
-    if (res.ok) {
-      setShowNoticeForm(false);
-      setNoticeTitle("");
-      setNoticeBody("");
-      await loadDashboard();
+    if (!parsed.success) {
+      setNoticeErrors(parsed.fieldErrors);
+      return;
+    }
+    setNoticeErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/announcements", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      if (res.ok) {
+        setShowNoticeForm(false);
+        setNoticeTitle("");
+        setNoticeBody("");
+        await loadDashboard();
+      }
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -120,7 +140,10 @@ export default function DashboardPage() {
             <Download className="w-4 h-4 text-zinc-500" /> Export CSV
           </button>
           <button
-            onClick={() => setShowNoticeForm(!showNoticeForm)}
+            onClick={() => {
+              setShowNoticeForm(!showNoticeForm);
+              setNoticeErrors({});
+            }}
             className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs transition"
           >
             <Megaphone className="w-4 h-4" /> Post Notice
@@ -128,34 +151,50 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {showNoticeForm && (
-        <form
-          onSubmit={handlePostAnnouncement}
-          className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 shadow-xs space-y-3"
-        >
-          <input
-            required
-            placeholder="Announcement Title (e.g. Water Tank Cleaning on Sunday)"
-            value={noticeTitle}
-            onChange={(e) => setNoticeTitle(e.target.value)}
-            className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900 focus:outline-none focus:border-zinc-900"
-          />
-          <textarea
-            required
-            rows={2}
-            placeholder="Message to residents & staff..."
-            value={noticeBody}
-            onChange={(e) => setNoticeBody(e.target.value)}
-            className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900 focus:outline-none focus:border-zinc-900"
-          />
-          <button
-            type="submit"
-            className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
-          >
-            Publish Announcement
-          </button>
+      <Modal
+        open={showNoticeForm}
+        onClose={() => setShowNoticeForm(false)}
+        title="Post Announcement"
+        description="Broadcast a notice to residents and staff."
+        maxWidthClass="max-w-lg"
+      >
+        <form noValidate onSubmit={handlePostAnnouncement} className="space-y-4">
+          <FormField label="Announcement Title" required error={noticeErrors.title}>
+            <input
+              placeholder="e.g. Water Tank Cleaning on Sunday"
+              value={noticeTitle}
+              onChange={(e) => setNoticeTitle(e.target.value)}
+              className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(noticeErrors.title)}`}
+            />
+          </FormField>
+          <FormField label="Message" required error={noticeErrors.body}>
+            <textarea
+              rows={3}
+              placeholder="Message to residents & staff..."
+              value={noticeBody}
+              onChange={(e) => setNoticeBody(e.target.value)}
+              className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(noticeErrors.body)}`}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowNoticeForm(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Publishing..."
+              className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+            >
+              Publish Announcement
+            </LoadingButton>
+          </div>
         </form>
-      )}
+      </Modal>
 
       {loading || !kpis ? (
         <>

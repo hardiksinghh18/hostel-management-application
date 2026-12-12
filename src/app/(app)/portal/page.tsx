@@ -3,6 +3,9 @@
 import React, { useEffect, useState } from "react";
 import { formatINR } from "@/lib/currency";
 import { KpiSkeletonGrid, TableSkeleton } from "@/components/Skeleton";
+import { FormField, inputTone } from "@/components/FormField";
+import { LoadingButton } from "@/components/LoadingButton";
+import { ticketFormSchema, validateWithZod, type FieldErrors } from "@/lib/validations";
 import { BedDouble, ReceiptIndianRupee, Wrench, Megaphone, RotateCcw } from "lucide-react";
 
 interface PortalData {
@@ -54,6 +57,9 @@ export default function ResidentPortalPage() {
   const [category, setCategory] = useState("Plumbing");
   const [description, setDescription] = useState("");
   const [msg, setMsg] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [busyTicketId, setBusyTicketId] = useState<string | null>(null);
 
   async function loadPortal() {
     try {
@@ -70,26 +76,48 @@ export default function ResidentPortalPage() {
 
   async function submitTicket(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/tickets", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ title, category, priority: "MEDIUM", description }),
+    setMsg("");
+    const parsed = validateWithZod(ticketFormSchema, {
+      title,
+      category,
+      priority: "MEDIUM",
+      description,
     });
-    if (res.ok) {
-      setTitle("");
-      setDescription("");
-      setMsg("Complaint submitted successfully.");
-      await loadPortal();
+    if (!parsed.success) {
+      setFieldErrors(parsed.fieldErrors);
+      return;
+    }
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(parsed.data),
+      });
+      if (res.ok) {
+        setTitle("");
+        setDescription("");
+        setMsg("Complaint submitted successfully.");
+        await loadPortal();
+      }
+    } finally {
+      setSubmitting(false);
     }
   }
 
   async function reopenTicket(id: string) {
-    const res = await fetch(`/api/tickets/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "REOPENED" }),
-    });
-    if (res.ok) await loadPortal();
+    setBusyTicketId(id);
+    try {
+      const res = await fetch(`/api/tickets/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "REOPENED" }),
+      });
+      if (res.ok) await loadPortal();
+    } finally {
+      setBusyTicketId(null);
+    }
   }
 
   if (loading || !data) {
@@ -210,6 +238,7 @@ export default function ResidentPortalPage() {
 
         <div className="space-y-6">
           <form
+            noValidate
             onSubmit={submitTicket}
             className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3"
           >
@@ -217,36 +246,41 @@ export default function ResidentPortalPage() {
               <Wrench className="w-4 h-4 text-zinc-500" /> Report a Maintenance Issue
             </h2>
             {msg && <p className="text-xs text-emerald-700">{msg}</p>}
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                required
-                placeholder="Issue Title"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-              />
-              <input
-                required
-                placeholder="Category"
-                value={category}
-                onChange={(e) => setCategory(e.target.value)}
-                className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-              />
+            <div className="grid grid-cols-2 gap-2 items-start">
+              <FormField label="Issue Title" required error={fieldErrors.title}>
+                <input
+                  placeholder="e.g. Fan noise"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.title)}`}
+                />
+              </FormField>
+              <FormField label="Category" required error={fieldErrors.category}>
+                <input
+                  placeholder="Category"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.category)}`}
+                />
+              </FormField>
             </div>
-            <textarea
-              required
-              rows={2}
-              placeholder="Describe the issue..."
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
-            <button
+            <FormField label="Description" required error={fieldErrors.description}>
+              <textarea
+                rows={2}
+                placeholder="Describe the issue..."
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.description)}`}
+              />
+            </FormField>
+            <LoadingButton
               type="submit"
+              loading={submitting}
+              loadingText="Submitting..."
               className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
             >
               Submit Complaint
-            </button>
+            </LoadingButton>
           </form>
 
           <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
@@ -262,12 +296,13 @@ export default function ResidentPortalPage() {
                     <p className="text-xs text-zinc-500">{t.status}</p>
                   </div>
                   {t.status === "RESOLVED" && (
-                    <button
+                    <LoadingButton
+                      loading={busyTicketId === t.id}
                       onClick={() => reopenTicket(t.id)}
-                      className="text-xs px-2.5 py-1 rounded-md border border-zinc-300 hover:bg-white flex items-center gap-1 text-zinc-700"
+                      className="text-xs px-2.5 py-1 rounded-md border border-zinc-300 hover:bg-white text-zinc-700"
                     >
                       <RotateCcw className="w-3 h-3" /> Reopen
-                    </button>
+                    </LoadingButton>
                   )}
                 </div>
               ))}

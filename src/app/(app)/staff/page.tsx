@@ -2,6 +2,10 @@
 
 import React, { useEffect, useState } from "react";
 import { TableSkeleton } from "@/components/Skeleton";
+import { FormField, inputTone } from "@/components/FormField";
+import { Modal } from "@/components/Modal";
+import { LoadingButton } from "@/components/LoadingButton";
+import { staffInviteFormSchema, validateWithZod, type FieldErrors } from "@/lib/validations";
 import { UserPlus, ShieldOff, ShieldCheck } from "lucide-react";
 
 interface StaffMember {
@@ -25,7 +29,10 @@ export default function StaffPage() {
   const [properties, setProperties] = useState<PropertyOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [showForm, setShowForm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [busyStaffId, setBusyStaffId] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -60,43 +67,66 @@ export default function StaffPage() {
   async function handleInvite(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    const res = await fetch("/api/staff", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name,
-        email,
-        phone: phone || undefined,
-        role,
-        propertyId: propertyId || null,
-        password,
-      }),
+    const parsed = validateWithZod(staffInviteFormSchema, {
+      name,
+      email,
+      phone,
+      role,
+      propertyId,
+      password,
     });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to add staff");
+    if (!parsed.success) {
+      setFieldErrors(parsed.fieldErrors);
       return;
     }
-    setShowForm(false);
-    setName("");
-    setEmail("");
-    setPhone("");
-    await loadData();
+    setFieldErrors({});
+    setSubmitting(true);
+    try {
+      const res = await fetch("/api/staff", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: parsed.data.name,
+          email: parsed.data.email,
+          phone: parsed.data.phone || undefined,
+          role: parsed.data.role,
+          propertyId: parsed.data.propertyId || null,
+          password: parsed.data.password,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to add staff");
+        return;
+      }
+      setShowForm(false);
+      setName("");
+      setEmail("");
+      setPhone("");
+      await loadData();
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   async function toggleActive(member: StaffMember) {
     setError("");
-    const res = await fetch(`/api/staff/${member.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !member.isActive }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error || "Failed to update staff");
-      return;
+    setBusyStaffId(member.id);
+    try {
+      const res = await fetch(`/api/staff/${member.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !member.isActive }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to update staff");
+        return;
+      }
+      await loadData();
+    } finally {
+      setBusyStaffId(null);
     }
-    await loadData();
   }
 
   return (
@@ -111,7 +141,10 @@ export default function StaffPage() {
           </p>
         </div>
         <button
-          onClick={() => setShowForm(!showForm)}
+          onClick={() => {
+            setShowForm(!showForm);
+            setFieldErrors({});
+          }}
           className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-2 shadow-2xs"
         >
           <UserPlus className="w-4 h-4" />
@@ -125,71 +158,94 @@ export default function StaffPage() {
         </div>
       )}
 
-      {showForm && (
-        <form
-          onSubmit={handleInvite}
-          className="mb-6 bg-white p-5 rounded-xl border border-zinc-200 grid grid-cols-1 md:grid-cols-3 gap-4 shadow-xs"
-        >
-          <input
-            required
-            placeholder="Full Name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <input
-            required
-            type="email"
-            placeholder="Email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <input
-            placeholder="Phone"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          />
-          <select
-            value={role}
-            onChange={(e) => setRole(e.target.value as typeof role)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          >
-            <option value="ADMIN">Admin / Warden</option>
-            <option value="ACCOUNTANT">Accountant</option>
-            <option value="MAINTENANCE">Maintenance Staff</option>
-          </select>
-          <select
-            value={propertyId}
-            onChange={(e) => setPropertyId(e.target.value)}
-            className="px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-          >
-            <option value="">All Properties (Org-wide)</option>
-            {properties.map((p) => (
-              <option key={p.id} value={p.id}>
-                Scope: {p.name}
-              </option>
-            ))}
-          </select>
-          <div className="flex gap-2">
-            <input
-              required
-              type="text"
-              placeholder="Initial Password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="flex-1 px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
-            />
+      <Modal
+        open={showForm}
+        onClose={() => setShowForm(false)}
+        title="Invite Staff Member"
+        description="Assign least-privilege role and optional property scope."
+        maxWidthClass="max-w-lg"
+      >
+        <form noValidate onSubmit={handleInvite} className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-start">
+            <FormField label="Full Name" required error={fieldErrors.name}>
+              <input
+                placeholder="Staff name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.name)}`}
+              />
+            </FormField>
+            <FormField label="Email" required error={fieldErrors.email}>
+              <input
+                type="email"
+                placeholder="staff@hostel.in"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.email)}`}
+              />
+            </FormField>
+            <FormField label="Phone" error={fieldErrors.phone}>
+              <input
+                placeholder="9876543210"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.phone)}`}
+              />
+            </FormField>
+            <FormField label="Role" required error={fieldErrors.role}>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as typeof role)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.role)}`}
+              >
+                <option value="ADMIN">Admin / Warden</option>
+                <option value="ACCOUNTANT">Accountant</option>
+                <option value="MAINTENANCE">Maintenance Staff</option>
+              </select>
+            </FormField>
+            <FormField label="Property Scope">
+              <select
+                value={propertyId}
+                onChange={(e) => setPropertyId(e.target.value)}
+                className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+              >
+                <option value="">All Properties (Org-wide)</option>
+                {properties.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    Scope: {p.name}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Initial Password" required error={fieldErrors.password}>
+              <input
+                type="text"
+                placeholder="Min 6 chars"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className={`w-full px-3 py-2 border rounded-lg text-sm text-zinc-900 ${inputTone(fieldErrors.password)}`}
+              />
+            </FormField>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
             <button
-              type="submit"
-              className="px-4 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
             >
-              Create
+              Cancel
             </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Creating..."
+              className="px-5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg"
+            >
+              Create Staff Account
+            </LoadingButton>
           </div>
         </form>
-      )}
+      </Modal>
 
       {loading ? (
         <TableSkeleton rows={4} cols={5} />
@@ -233,7 +289,8 @@ export default function StaffPage() {
                   </td>
                   <td className="px-4 py-3.5 text-right">
                     {m.role !== "OWNER" && (
-                      <button
+                      <LoadingButton
+                        loading={busyStaffId === m.id}
                         onClick={() => toggleActive(m)}
                         className={`text-xs font-medium px-2.5 py-1 rounded-md border ${
                           m.isActive
@@ -242,7 +299,7 @@ export default function StaffPage() {
                         }`}
                       >
                         {m.isActive ? "Revoke Access" : "Restore"}
-                      </button>
+                      </LoadingButton>
                     )}
                   </td>
                 </tr>
