@@ -18,6 +18,10 @@ import {
   X,
   PanelLeftClose,
   PanelLeftOpen,
+  DoorOpen,
+  Utensils,
+  ClipboardCheck,
+  HeartHandshake,
 } from "lucide-react";
 
 import type { UserRole } from "@prisma/client";
@@ -76,6 +80,18 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
       roles: ["OWNER", "ADMIN"],
     },
     {
+      href: "/supervision",
+      label: "Gate & Supervision",
+      icon: DoorOpen,
+      roles: ["OWNER", "ADMIN", "WARDEN", "SECURITY", "SAFEGUARDING"],
+    },
+    {
+      href: "/facilities",
+      label: "Facilities & Mess",
+      icon: Utensils,
+      roles: ["OWNER", "ADMIN", "ACCOUNTANT", "MAINTENANCE", "MESS_STAFF", "HOUSEKEEPING"],
+    },
+    {
       href: "/billing",
       label: "Billing & Ledger",
       icon: ReceiptIndianRupee,
@@ -86,6 +102,12 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
       label: "Maintenance",
       icon: Wrench,
       roles: ["OWNER", "ADMIN", "MAINTENANCE"],
+    },
+    {
+      href: "/governance",
+      label: "Governance & Leads",
+      icon: ClipboardCheck,
+      roles: ["OWNER", "ADMIN", "ACCOUNTANT", "SAFEGUARDING"],
     },
     {
       href: "/staff",
@@ -104,6 +126,12 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
       label: "Resident Portal",
       icon: Home,
       roles: ["RESIDENT"],
+    },
+    {
+      href: "/guardian",
+      label: "Guardian Portal",
+      icon: HeartHandshake,
+      roles: ["GUARDIAN"],
     },
   ].filter((item) => item.roles.includes(user.role));
 
