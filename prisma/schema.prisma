@@ -229,6 +229,11 @@ model Organization {
   enquiries            VacancyEnquiry[]
   approvalRequests     ApprovalRequest[]
   apiKeys              ApiKey[]
+  amenities            Amenity[]
+  amenityBookings      AmenityBooking[]
+  residentFeedbacks    ResidentFeedback[]
+  roommatePreferences  RoommatePreference[]
+  policy               OrganizationPolicy?
 }
 
 model User {
@@ -293,6 +298,8 @@ model Property {
   staffShifts          StaffShift[]
   admissions           AdmissionApplication[]
   enquiries            VacancyEnquiry[]
+  amenities            Amenity[]
+  residentFeedbacks    ResidentFeedback[]
 
   @@index([organizationId])
 }
@@ -372,6 +379,9 @@ model Resident {
   guardianLinks     GuardianLink[]
   mealBookings      MealBooking[]
   healthRecord      HealthRecord?
+  amenityBookings   AmenityBooking[]
+  feedbacks         ResidentFeedback[]
+  roommatePreference RoommatePreference?
 
   @@unique([organizationId, phone])
   @@index([organizationId, propertyId, status])
@@ -938,4 +948,95 @@ model ApiKey {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, isActive])
+}
+
+// ==========================================
+// Phase 3 Models (FR-36 through FR-38)
+// ==========================================
+
+// FR-37: Enterprise organization policies & branding
+model OrganizationPolicy {
+  id                      String   @id @default(cuid())
+  organizationId          String   @unique
+  noticePeriodDays        Int      @default(30)
+  defaultDepositPaise     Int      @default(1000000)
+  requireGuardianForLeave Boolean  @default(false)
+  supportPhone            String?
+  supportEmail            String?
+  brandTagline            String?
+  updatedAt               DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+// FR-38: Community amenities & conflict-free reservations
+model Amenity {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String
+  name           String
+  category       String   @default("COMMON_AREA") // STUDY_ROOM | LAUNDRY | GYM | COMMON_AREA
+  openHour       Int      @default(6)
+  closeHour      Int      @default(22)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property         @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  bookings     AmenityBooking[]
+
+  @@index([organizationId, propertyId])
+}
+
+model AmenityBooking {
+  id             String   @id @default(cuid())
+  organizationId String
+  amenityId      String
+  residentId     String
+  bookingDate    String   // YYYY-MM-DD
+  startHour      Int
+  endHour        Int
+  status         String   @default("CONFIRMED") // CONFIRMED | CANCELLED
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  amenity      Amenity      @relation(fields: [amenityId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@index([amenityId, bookingDate, status])
+}
+
+// FR-38: Resident feedback & pulse surveys
+model ResidentFeedback {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String
+  residentId     String
+  category       String   // MESS | CLEANLINESS | WIFI | STAFF | GENERAL
+  rating         Int      // 1..5
+  comment        String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  property     Property     @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, createdAt])
+}
+
+// FR-38: Opt-in roommate preference matching (non-protected lifestyle traits only)
+model RoommatePreference {
+  id               String   @id @default(cuid())
+  organizationId   String
+  residentId       String   @unique
+  optedIn          Boolean  @default(false)
+  sleepSchedule    String   @default("FLEXIBLE") // EARLY_BIRD | NIGHT_OWL | FLEXIBLE
+  studyEnvironment String   @default("MODERATE") // QUIET | MODERATE
+  cleanliness      String   @default("MODERATE") // STRICT | MODERATE | RELAXED
+  updatedAt        DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, optedIn])
 }
