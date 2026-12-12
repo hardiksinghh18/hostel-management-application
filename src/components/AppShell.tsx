@@ -22,6 +22,8 @@ import {
   Utensils,
   ClipboardCheck,
   HeartHandshake,
+  BarChart3,
+  CalendarClock,
 } from "lucide-react";
 
 import type { UserRole } from "@prisma/client";
@@ -108,6 +110,18 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
       label: "Governance & Leads",
       icon: ClipboardCheck,
       roles: ["OWNER", "ADMIN", "ACCOUNTANT", "SAFEGUARDING"],
+    },
+    {
+      href: "/analytics",
+      label: "Analytics & Reports",
+      icon: BarChart3,
+      roles: ["OWNER", "ADMIN", "ACCOUNTANT", "WARDEN"],
+    },
+    {
+      href: "/community",
+      label: "Amenities & Community",
+      icon: CalendarClock,
+      roles: ["OWNER", "ADMIN", "WARDEN", "RESIDENT"],
     },
     {
       href: "/staff",
