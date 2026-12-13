@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { requireAuth, requireRole, assertOrgScope } from "@/lib/rbac";
+import { requireAuth, requireRole, assertOrgScope, invalidateAuthCache } from "@/lib/rbac";
 import { handleApiError, ApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
 
@@ -67,6 +67,8 @@ export async function PATCH(
 
       return s;
     });
+
+    invalidateAuthCache(id);
 
     return NextResponse.json({ staff: updated });
   } catch (err) {

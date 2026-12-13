@@ -13,16 +13,19 @@ export async function GET() {
       ...(user.propertyId ? { propertyId: user.propertyId } : {}),
     };
 
-    const [beds, activeResidentsCount, invoices, expenses, openTickets, announcements] =
+    const [bedGroups, activeResidentsCount, invoiceGroups, expenses, openTickets, announcements] =
       await Promise.all([
-        prisma.bed.findMany({
+        prisma.bed.groupBy({
+          by: ["status"],
           where: { property: { organizationId: user.organizationId, ...(user.propertyId ? { id: user.propertyId } : {}) } },
-          select: { status: true },
+          _count: { _all: true },
         }),
         prisma.resident.count({ where: { ...orgWhere, status: "ACTIVE" } }),
-        prisma.invoice.findMany({
+        prisma.invoice.groupBy({
+          by: ["status"],
           where: orgWhere,
-          select: { amountPaise: true, paidPaise: true, status: true },
+          _sum: { amountPaise: true, paidPaise: true },
+          _count: { _all: true },
         }),
         prisma.expense.aggregate({
           where: orgWhere,
@@ -38,20 +41,29 @@ export async function GET() {
         }),
       ]);
 
-    const physicalBeds = beds.length;
-    const maintenanceBeds = beds.filter((b) => b.status === "MAINTENANCE").length;
+    let physicalBeds = 0;
+    let maintenanceBeds = 0;
+    let occupiedBeds = 0;
+    let vacantBeds = 0;
+    for (const g of bedGroups) {
+      const count = g._count._all;
+      physicalBeds += count;
+      if (g.status === "MAINTENANCE") maintenanceBeds = count;
+      else if (g.status === "OCCUPIED") occupiedBeds = count;
+      else if (g.status === "VACANT") vacantBeds = count;
+    }
     const sellableBeds = physicalBeds - maintenanceBeds;
-    const occupiedBeds = beds.filter((b) => b.status === "OCCUPIED").length;
-    const vacantBeds = beds.filter((b) => b.status === "VACANT").length;
 
     let totalBilledPaise = 0;
     let totalCollectedPaise = 0;
     let overdueCount = 0;
-    for (const inv of invoices) {
-      if (inv.status !== "VOID") {
-        totalBilledPaise += inv.amountPaise;
-        totalCollectedPaise += inv.paidPaise;
-        if (inv.status === "PENDING" || inv.status === "PARTIAL") overdueCount++;
+    for (const g of invoiceGroups) {
+      if (g.status !== "VOID") {
+        totalBilledPaise += g._sum.amountPaise ?? 0;
+        totalCollectedPaise += g._sum.paidPaise ?? 0;
+        if (g.status === "PENDING" || g.status === "PARTIAL") {
+          overdueCount += g._count._all;
+        }
       }
     }
 
