@@ -237,6 +237,32 @@ export default function ResidentPortalPage() {
         </div>
 
         <div className="space-y-6">
+          <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs">
+            <h2 className="font-semibold text-sm text-zinc-950 mb-3 flex items-center gap-2">
+              <Megaphone className="w-4 h-4 text-emerald-600" /> Notices & Announcements
+            </h2>
+            {announcements.length === 0 ? (
+              <p className="text-sm text-zinc-500">No announcements posted yet.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {announcements.map((a) => (
+                  <div
+                    key={a.id}
+                    className="p-3.5 rounded-lg bg-zinc-50 border border-zinc-100"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-sm font-medium text-zinc-900">{a.title}</p>
+                      <span className="text-[11px] text-zinc-400 shrink-0">
+                        {new Date(a.createdAt).toLocaleDateString()}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-600 mt-1 whitespace-pre-wrap">{a.body}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <form
             noValidate
             onSubmit={submitTicket}
