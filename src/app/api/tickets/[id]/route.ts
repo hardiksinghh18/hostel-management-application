@@ -34,17 +34,21 @@ export async function PATCH(
       if (data.status !== "REOPENED") {
         throw new ApiError(403, "Residents can only reopen resolved tickets", "FORBIDDEN");
       }
+      if (ticket.status !== "RESOLVED") {
+        throw new ApiError(400, "Only resolved tickets can be reopened", "INVALID_STATE");
+      }
     } else if (!["OWNER", "ADMIN", "MAINTENANCE"].includes(user.role)) {
       throw new ApiError(403, "Not authorized to update maintenance tickets", "FORBIDDEN");
     }
 
+    const isStaff = user.role !== "RESIDENT";
     const updated = await prisma.$transaction(async (tx) => {
       const t = await tx.maintenanceTicket.update({
         where: { id },
         data: {
           ...(data.status ? { status: data.status } : {}),
-          ...(data.assignedToId !== undefined ? { assignedToId: data.assignedToId } : {}),
-          ...(data.resolutionNotes !== undefined ? { resolutionNotes: data.resolutionNotes } : {}),
+          ...(isStaff && data.assignedToId !== undefined ? { assignedToId: data.assignedToId } : {}),
+          ...(isStaff && data.resolutionNotes !== undefined ? { resolutionNotes: data.resolutionNotes } : {}),
           ...(data.status === "RESOLVED" ? { resolvedAt: new Date() } : {}),
         },
       });

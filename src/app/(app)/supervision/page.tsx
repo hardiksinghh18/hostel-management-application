@@ -5,6 +5,7 @@ import { TableSkeleton } from "@/components/Skeleton";
 import { Modal } from "@/components/Modal";
 import { FormField, inputTone } from "@/components/FormField";
 import { LoadingButton } from "@/components/LoadingButton";
+import { useCurrentUser } from "@/components/AppShell";
 import { CheckCircle2, DoorOpen, ShieldAlert, UserCheck, Users, Plus } from "lucide-react";
 
 interface LeavePass {
@@ -58,7 +59,18 @@ interface GuardianLinkItem {
 }
 
 export default function SupervisionPage() {
-  const [tab, setTab] = useState<"gate" | "attendance" | "visitors" | "safeguarding">("gate");
+  const currentUser = useCurrentUser();
+  const role = currentUser?.role ?? "";
+  const canManageLeave = role === "OWNER" || role === "ADMIN" || role === "WARDEN";
+  const canAccessGate = role === "OWNER" || role === "ADMIN" || role === "WARDEN" || role === "SECURITY";
+  const canAccessAttendance = role === "OWNER" || role === "ADMIN" || role === "WARDEN";
+  const canAccessSafeguarding = role === "OWNER" || role === "ADMIN" || role === "WARDEN" || role === "SAFEGUARDING";
+  const canFetchProps = true;
+  const canFetchResidents = role === "OWNER" || role === "ADMIN" || role === "WARDEN" || role === "SAFEGUARDING";
+
+  const [tab, setTab] = useState<"gate" | "attendance" | "visitors" | "safeguarding">(
+    role === "SAFEGUARDING" ? "safeguarding" : "gate"
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -114,15 +126,15 @@ export default function SupervisionPage() {
   const loadAll = useCallback(async () => {
     try {
       const [propRes, resRes, passRes, visRes, incRes, guardRes] = await Promise.all([
-        fetch("/api/properties"),
-        fetch("/api/residents?status=ACTIVE"),
-        fetch("/api/leave-passes"),
-        fetch("/api/visitors"),
-        fetch("/api/safeguarding"),
-        fetch("/api/guardian"),
+        canFetchProps ? fetch("/api/properties") : Promise.resolve(null),
+        canFetchResidents ? fetch("/api/residents?status=ACTIVE") : Promise.resolve(null),
+        canAccessGate ? fetch("/api/leave-passes") : Promise.resolve(null),
+        canAccessGate ? fetch("/api/visitors") : Promise.resolve(null),
+        canAccessSafeguarding ? fetch("/api/safeguarding") : Promise.resolve(null),
+        canManageLeave ? fetch("/api/guardian") : Promise.resolve(null),
       ]);
       let activeProp = propertyId;
-      if (propRes.ok) {
+      if (propRes?.ok) {
         const p = await propRes.json();
         setProperties(p.properties);
         if (p.properties.length > 0 && !activeProp) {
@@ -130,7 +142,7 @@ export default function SupervisionPage() {
           setPropertyId(activeProp);
         }
       }
-      if (resRes.ok) {
+      if (resRes?.ok) {
         const r = await resRes.json();
         setResidents(r.residents);
         if (r.residents.length > 0 && !leaveResidentId) {
@@ -138,12 +150,12 @@ export default function SupervisionPage() {
           setGResidentId(r.residents[0].id);
         }
       }
-      if (passRes.ok) setPasses((await passRes.json()).passes);
-      if (visRes.ok) setVisitors((await visRes.json()).visitors);
-      if (incRes.ok) setIncidents((await incRes.json()).incidents);
-      if (guardRes.ok) setGuardianLinks((await guardRes.json()).links);
+      if (passRes?.ok) setPasses((await passRes.json()).passes);
+      if (visRes?.ok) setVisitors((await visRes.json()).visitors);
+      if (incRes?.ok) setIncidents((await incRes.json()).incidents);
+      if (guardRes?.ok) setGuardianLinks((await guardRes.json()).links);
 
-      if (activeProp) {
+      if (activeProp && canAccessAttendance) {
         const attRes = await fetch(`/api/attendance?propertyId=${activeProp}&date=${today}`);
         if (attRes.ok) {
           const attData = await attRes.json();
@@ -154,7 +166,7 @@ export default function SupervisionPage() {
     } finally {
       setLoading(false);
     }
-  }, [propertyId, leaveResidentId, today]);
+  }, [propertyId, leaveResidentId, today, canFetchProps, canFetchResidents, canAccessGate, canAccessSafeguarding, canManageLeave, canAccessAttendance]);
 
   useEffect(() => {
     loadAll();
@@ -394,18 +406,22 @@ export default function SupervisionPage() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          <button
-            onClick={() => setShowLeaveModal(true)}
-            className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" /> Issue Leave Pass
-          </button>
-          <button
-            onClick={() => setShowVisitorModal(true)}
-            className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5"
-          >
-            <Users className="w-4 h-4 text-zinc-500" /> Log Visitor
-          </button>
+          {canManageLeave && (
+            <button
+              onClick={() => setShowLeaveModal(true)}
+              className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Issue Leave Pass
+            </button>
+          )}
+          {canAccessGate && (
+            <button
+              onClick={() => setShowVisitorModal(true)}
+              className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5"
+            >
+              <Users className="w-4 h-4 text-zinc-500" /> Log Visitor
+            </button>
+          )}
         </div>
       </div>
 
@@ -423,11 +439,13 @@ export default function SupervisionPage() {
       {/* Tabs */}
       <div className="flex gap-2 border-b border-zinc-200 mb-5 overflow-x-auto">
         {[
-          { id: "gate", label: "Leave & Gate Desk" },
-          { id: "attendance", label: "Attendance & Roll Calls" },
-          { id: "visitors", label: "Visitor Log" },
-          { id: "safeguarding", label: "Safeguarding & Guardians" },
-        ].map((t) => (
+          { id: "gate", label: "Leave & Gate Desk", visible: canAccessGate },
+          { id: "attendance", label: "Attendance & Roll Calls", visible: canAccessAttendance },
+          { id: "visitors", label: "Visitor Log", visible: canAccessGate },
+          { id: "safeguarding", label: "Safeguarding & Guardians", visible: canAccessSafeguarding },
+        ]
+          .filter((t) => t.visible)
+          .map((t) => (
           <button
             key={t.id}
             onClick={() => setTab(t.id as typeof tab)}
@@ -630,7 +648,8 @@ export default function SupervisionPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <div className="inline-flex gap-1.5">
+                          {canManageLeave && (
+                            <div className="inline-flex gap-1.5">
                             {(p.status === "PENDING_WARDEN" || p.status === "PENDING_GUARDIAN") && (
                               <>
                                 <LoadingButton
@@ -658,7 +677,8 @@ export default function SupervisionPage() {
                                 Revoke
                               </LoadingButton>
                             )}
-                          </div>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -805,18 +825,19 @@ export default function SupervisionPage() {
                 </div>
               </div>
 
-              <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="font-semibold text-sm text-zinc-950 flex items-center gap-2">
-                    <UserCheck className="w-4 h-4 text-zinc-600" /> Verified Parent / Guardian Links
-                  </h2>
-                  <button
-                    onClick={() => setShowGuardianModal(true)}
-                    className="text-xs px-3 py-1.5 bg-zinc-950 text-white rounded-lg font-medium"
-                  >
-                    Link Guardian
-                  </button>
-                </div>
+              {canManageLeave && (
+                <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="font-semibold text-sm text-zinc-950 flex items-center gap-2">
+                      <UserCheck className="w-4 h-4 text-zinc-600" /> Verified Parent / Guardian Links
+                    </h2>
+                    <button
+                      onClick={() => setShowGuardianModal(true)}
+                      className="text-xs px-3 py-1.5 bg-zinc-950 text-white rounded-lg font-medium"
+                    >
+                      Link Guardian
+                    </button>
+                  </div>
                 <div className="space-y-2">
                   {guardianLinks.map((g) => (
                     <div key={g.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/70 flex items-center justify-between">
@@ -837,8 +858,9 @@ export default function SupervisionPage() {
                       </LoadingButton>
                     </div>
                   ))}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
         </>

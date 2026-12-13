@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Building2, Lock, Mail, User, Phone, ArrowRight, Loader2 } from "lucide-react";
+import { Building2, Lock, Mail, User, Phone, ArrowRight, Loader2, Eye, EyeOff } from "lucide-react";
 import { FormField, inputTone } from "@/components/FormField";
 import {
   loginFormSchema,
@@ -39,6 +39,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const [orgName, setOrgName] = useState("");
   const [mode, setMode] = useState<"PG" | "PRIVATE_HOSTEL" | "COLLEGE" | "CO_LIVING">(
@@ -232,17 +233,25 @@ export default function LoginPage() {
                 <div className="relative">
                   <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-2.5" />
                   <input
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => {
                       setPassword(e.target.value);
                       clearField("password");
                     }}
                     placeholder="••••••••"
-                    className={`w-full pl-9 pr-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                    className={`w-full pl-9 pr-10 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
                       fieldErrors.password
                     )}`}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-2 p-0.5 text-zinc-400 hover:text-zinc-700 transition"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </FormField>
 
@@ -361,18 +370,28 @@ export default function LoginPage() {
               </FormField>
 
               <FormField label="Password" required error={fieldErrors.password}>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    clearField("password");
-                  }}
-                  placeholder="Min 6 characters"
-                  className={`w-full px-3 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
-                    fieldErrors.password
-                  )}`}
-                />
+                <div className="relative">
+                  <input
+                    type={showPassword ? "text" : "password"}
+                    value={password}
+                    onChange={(e) => {
+                      setPassword(e.target.value);
+                      clearField("password");
+                    }}
+                    placeholder="Min 6 characters"
+                    className={`w-full pl-3 pr-10 py-2 text-sm border rounded-lg text-zinc-900 ${inputTone(
+                      fieldErrors.password
+                    )}`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-2 p-0.5 text-zinc-400 hover:text-zinc-700 transition"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
               </FormField>
 
               <button

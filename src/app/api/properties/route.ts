@@ -15,7 +15,17 @@ const createPropertySchema = z.object({
 export async function GET() {
   try {
     const user = await requireAuth();
-    requireRole(user, ["OWNER", "ADMIN", "ACCOUNTANT", "MAINTENANCE"]);
+    requireRole(user, [
+      "OWNER",
+      "ADMIN",
+      "ACCOUNTANT",
+      "MAINTENANCE",
+      "WARDEN",
+      "SECURITY",
+      "SAFEGUARDING",
+      "MESS_STAFF",
+      "HOUSEKEEPING",
+    ]);
 
     const properties = await prisma.property.findMany({
       where: {

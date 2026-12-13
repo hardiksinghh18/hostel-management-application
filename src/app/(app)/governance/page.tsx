@@ -6,10 +6,25 @@ import { TableSkeleton } from "@/components/Skeleton";
 import { Modal } from "@/components/Modal";
 import { FormField } from "@/components/FormField";
 import { LoadingButton } from "@/components/LoadingButton";
+import { useCurrentUser } from "@/components/AppShell";
 import { CheckCircle2, Plus, ShieldCheck, UserPlus, GraduationCap, Clock, KeyRound } from "lucide-react";
 
 export default function GovernancePage() {
-  const [tab, setTab] = useState<"approvals" | "enquiries" | "admissions" | "shifts" | "health">("approvals");
+  const currentUser = useCurrentUser();
+  const role = currentUser?.role ?? "";
+  const canAccessApprovals = role === "OWNER" || role === "ADMIN" || role === "ACCOUNTANT";
+  const canAccessEnquiries = role === "OWNER" || role === "ADMIN";
+  const canAccessAdmissions = role === "OWNER" || role === "ADMIN" || role === "WARDEN";
+  const canAccessShifts = role === "OWNER" || role === "ADMIN" || role === "WARDEN";
+  const canAccessHealth = role === "SAFEGUARDING" || role === "WARDEN" || role === "ADMIN";
+  const canManageApiKeys = role === "OWNER" || role === "ADMIN";
+  const canFetchStaff = role === "OWNER" || role === "ADMIN";
+  const canFetchProps = role === "OWNER" || role === "ADMIN" || role === "ACCOUNTANT" || role === "MAINTENANCE";
+  const canFetchResidents = role === "OWNER" || role === "ADMIN" || role === "ACCOUNTANT";
+
+  const [tab, setTab] = useState<"approvals" | "enquiries" | "admissions" | "shifts" | "health">(
+    canAccessApprovals ? "approvals" : "health"
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
@@ -64,41 +79,54 @@ export default function GovernancePage() {
   const loadAll = useCallback(async () => {
     try {
       const [pRes, rRes, sRes, apRes, eqRes, adRes, shRes, heRes, kRes] = await Promise.all([
-        fetch("/api/properties"),
-        fetch("/api/residents"),
-        fetch("/api/staff"),
-        fetch("/api/approvals"),
-        fetch("/api/enquiries"),
-        fetch("/api/admissions"),
-        fetch("/api/shifts"),
-        fetch("/api/health"),
-        fetch("/api/integrations/keys"),
+        canFetchProps ? fetch("/api/properties") : Promise.resolve(null),
+        canFetchResidents ? fetch("/api/residents") : Promise.resolve(null),
+        canFetchStaff ? fetch("/api/staff") : Promise.resolve(null),
+        canAccessApprovals ? fetch("/api/approvals") : Promise.resolve(null),
+        canAccessEnquiries ? fetch("/api/enquiries") : Promise.resolve(null),
+        canAccessAdmissions ? fetch("/api/admissions") : Promise.resolve(null),
+        canAccessShifts ? fetch("/api/shifts") : Promise.resolve(null),
+        canAccessHealth ? fetch("/api/health") : Promise.resolve(null),
+        canManageApiKeys ? fetch("/api/integrations/keys") : Promise.resolve(null),
       ]);
-      if (pRes.ok) {
+      if (pRes?.ok) {
         const p = await pRes.json();
         setProperties(p.properties);
         if (p.properties.length > 0 && !propertyId) setPropertyId(p.properties[0].id);
       }
-      if (rRes.ok) {
+      if (rRes?.ok) {
         const r = await rRes.json();
         setResidents(r.residents);
         if (r.residents.length > 0 && !hResidentId) setHResidentId(r.residents[0].id);
       }
-      if (sRes.ok) {
+      if (sRes?.ok) {
         const s = await sRes.json();
         setStaff(s.staff);
         if (s.staff.length > 0 && !shiftUserId) setShiftUserId(s.staff[0].id);
       }
-      if (apRes.ok) setApprovals((await apRes.json()).requests);
-      if (eqRes.ok) setEnquiries((await eqRes.json()).enquiries);
-      if (adRes.ok) setAdmissions((await adRes.json()).applications);
-      if (shRes.ok) setShifts((await shRes.json()).shifts);
-      if (heRes.ok) setHealthRecords((await heRes.json()).records);
-      if (kRes.ok) setApiKeys((await kRes.json()).keys);
+      if (apRes?.ok) setApprovals((await apRes.json()).requests);
+      if (eqRes?.ok) setEnquiries((await eqRes.json()).enquiries);
+      if (adRes?.ok) setAdmissions((await adRes.json()).applications);
+      if (shRes?.ok) setShifts((await shRes.json()).shifts);
+      if (heRes?.ok) setHealthRecords((await heRes.json()).records);
+      if (kRes?.ok) setApiKeys((await kRes.json()).keys);
     } finally {
       setLoading(false);
     }
-  }, [propertyId, hResidentId, shiftUserId]);
+  }, [
+    propertyId,
+    hResidentId,
+    shiftUserId,
+    canFetchProps,
+    canFetchResidents,
+    canFetchStaff,
+    canAccessApprovals,
+    canAccessEnquiries,
+    canAccessAdmissions,
+    canAccessShifts,
+    canAccessHealth,
+    canManageApiKeys,
+  ]);
 
   useEffect(() => {
     loadAll();
@@ -347,34 +375,38 @@ export default function GovernancePage() {
           </p>
         </div>
         <div className="flex gap-2 flex-wrap">
-          {tab === "approvals" && (
+          {tab === "approvals" && canAccessApprovals && (
             <button onClick={() => setShowApprovalModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Request Approval
             </button>
           )}
-          {tab === "enquiries" && (
+          {tab === "enquiries" && canAccessEnquiries && (
             <button onClick={() => setShowEnquiryModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Add Enquiry
             </button>
           )}
-          {tab === "admissions" && (
+          {tab === "admissions" && canAccessAdmissions && (
             <button onClick={() => setShowAdmissionModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> New Application
             </button>
           )}
-          {tab === "shifts" && (
+          {tab === "shifts" && canAccessShifts && (
             <button onClick={() => setShowShiftModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
               <Plus className="w-4 h-4" /> Assign Shift
             </button>
           )}
           {tab === "health" && (
             <>
-              <button onClick={() => setShowHealthModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
-                <Plus className="w-4 h-4" /> Update Health Record
-              </button>
-              <button onClick={() => setShowKeyModal(true)} className="px-3.5 py-2 bg-white border border-zinc-200 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5">
-                <KeyRound className="w-4 h-4" /> New API Key
-              </button>
+              {canAccessHealth && (
+                <button onClick={() => setShowHealthModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
+                  <Plus className="w-4 h-4" /> Update Health Record
+                </button>
+              )}
+              {canManageApiKeys && (
+                <button onClick={() => setShowKeyModal(true)} className="px-3.5 py-2 bg-white border border-zinc-200 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5">
+                  <KeyRound className="w-4 h-4" /> New API Key
+                </button>
+              )}
             </>
           )}
         </div>
@@ -389,12 +421,14 @@ export default function GovernancePage() {
 
       <div className="flex gap-2 border-b border-zinc-200 mb-5 overflow-x-auto">
         {[
-          { id: "approvals", label: "Maker-Checker", icon: ShieldCheck },
-          { id: "enquiries", label: "Vacancy Leads", icon: UserPlus },
-          { id: "admissions", label: "Admissions", icon: GraduationCap },
-          { id: "shifts", label: "Shift Handover", icon: Clock },
-          { id: "health", label: "Health & API Keys", icon: KeyRound },
-        ].map((t) => {
+          { id: "approvals", label: "Maker-Checker", icon: ShieldCheck, visible: canAccessApprovals },
+          { id: "enquiries", label: "Vacancy Leads", icon: UserPlus, visible: canAccessEnquiries },
+          { id: "admissions", label: "Admissions", icon: GraduationCap, visible: canAccessAdmissions },
+          { id: "shifts", label: "Shift Handover", icon: Clock, visible: canAccessShifts },
+          { id: "health", label: "Health & API Keys", icon: KeyRound, visible: canAccessHealth || canManageApiKeys },
+        ]
+          .filter((t) => t.visible)
+          .map((t) => {
           const Icon = t.icon;
           return (
             <button
@@ -666,39 +700,43 @@ export default function GovernancePage() {
 
           {tab === "health" && (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3">
-                <h2 className="font-semibold text-sm text-zinc-950">Restricted Health & Welfare Records</h2>
-                {healthRecords.length === 0 ? (
-                  <p className="text-xs text-zinc-500">No health records yet (or restricted to Warden/Admin/Safeguarding).</p>
-                ) : (
-                  healthRecords.map((h) => (
-                    <div key={h.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/70">
-                      <p className="text-sm font-medium text-zinc-900">{h.resident.fullName} ({h.bloodGroup || "N/A"})</p>
-                      <p className="text-xs text-zinc-600">Allergies: {h.allergies || "None"}</p>
-                      <p className="text-xs text-zinc-500">{h.emergencyInstructions}</p>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3">
-                <h2 className="font-semibold text-sm text-zinc-950">Scoped Integration API Keys</h2>
-                {apiKeys.length === 0 ? (
-                  <p className="text-xs text-zinc-500">No API keys generated yet.</p>
-                ) : (
-                  apiKeys.map((k) => (
-                    <div key={k.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/70 flex justify-between items-center">
-                      <div>
-                        <p className="text-sm font-medium text-zinc-900">{k.name}</p>
-                        <p className="text-xs font-mono text-zinc-500">{k.keyPrefix}••••••••</p>
+              {canAccessHealth && (
+                <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3">
+                  <h2 className="font-semibold text-sm text-zinc-950">Restricted Health & Welfare Records</h2>
+                  {healthRecords.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No health records yet.</p>
+                  ) : (
+                    healthRecords.map((h) => (
+                      <div key={h.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/70">
+                        <p className="text-sm font-medium text-zinc-900">{h.resident.fullName} ({h.bloodGroup || "N/A"})</p>
+                        <p className="text-xs text-zinc-600">Allergies: {h.allergies || "None"}</p>
+                        <p className="text-xs text-zinc-500">{h.emergencyInstructions}</p>
                       </div>
-                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${k.isActive ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
-                        {k.isActive ? "Active" : "Revoked"}
-                      </span>
-                    </div>
-                  ))
-                )}
-              </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {canManageApiKeys && (
+                <div className="bg-white p-5 rounded-xl border border-zinc-200/80 shadow-xs space-y-3">
+                  <h2 className="font-semibold text-sm text-zinc-950">Scoped Integration API Keys</h2>
+                  {apiKeys.length === 0 ? (
+                    <p className="text-xs text-zinc-500">No API keys generated yet.</p>
+                  ) : (
+                    apiKeys.map((k) => (
+                      <div key={k.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/70 flex justify-between items-center">
+                        <div>
+                          <p className="text-sm font-medium text-zinc-900">{k.name}</p>
+                          <p className="text-xs font-mono text-zinc-500">{k.keyPrefix}••••••••</p>
+                        </div>
+                        <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${k.isActive ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}>
+                          {k.isActive ? "Active" : "Revoked"}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
             </div>
           )}
         </>

@@ -5,6 +5,7 @@ import { formatINR, rupeesToPaise } from "@/lib/currency";
 import { KpiSkeletonGrid, TableSkeleton } from "@/components/Skeleton";
 import { FormField } from "@/components/FormField";
 import { LoadingButton } from "@/components/LoadingButton";
+import { useCurrentUser } from "@/components/AppShell";
 import { BarChart3, AlertTriangle, FileSpreadsheet, Sliders, Download, CheckCircle2 } from "lucide-react";
 
 interface Benchmark {
@@ -24,6 +25,19 @@ interface Benchmark {
 }
 
 export default function AnalyticsPage() {
+  const currentUser = useCurrentUser();
+  const role = currentUser?.role ?? "";
+  const canManagePolicies = role === "OWNER" || role === "ADMIN";
+
+  const allowedDatasets = [
+    { value: "INVOICES" as const, label: "Invoices", roles: ["OWNER", "ADMIN", "ACCOUNTANT"] },
+    { value: "PAYMENTS" as const, label: "Payments", roles: ["OWNER", "ADMIN", "ACCOUNTANT"] },
+    { value: "EXPENSES" as const, label: "Expenses", roles: ["OWNER", "ADMIN", "ACCOUNTANT"] },
+    { value: "RESIDENTS" as const, label: "Residents", roles: ["OWNER", "ADMIN", "WARDEN"] },
+    { value: "ATTENDANCE" as const, label: "Attendance", roles: ["OWNER", "ADMIN", "WARDEN"] },
+    { value: "LEAVE_PASSES" as const, label: "Leave Passes", roles: ["OWNER", "ADMIN", "WARDEN", "SECURITY"] },
+  ].filter((d) => d.roles.includes(role));
+
   const [tab, setTab] = useState<"benchmarks" | "exceptions" | "reports" | "policies">("benchmarks");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,7 +53,9 @@ export default function AnalyticsPage() {
   const [exceptions, setExceptions] = useState<{ id: string; rule: string; severity: string; message: string }[]>([]);
 
   // Report Builder
-  const [dataset, setDataset] = useState<"RESIDENTS" | "INVOICES" | "PAYMENTS" | "EXPENSES" | "ATTENDANCE" | "LEAVE_PASSES">("INVOICES");
+  const [dataset, setDataset] = useState<"RESIDENTS" | "INVOICES" | "PAYMENTS" | "EXPENSES" | "ATTENDANCE" | "LEAVE_PASSES">(
+    allowedDatasets[0]?.value ?? "INVOICES"
+  );
   const [reportCols, setReportCols] = useState<string[]>([]);
   const [reportRows, setReportRows] = useState<Record<string, unknown>[]>([]);
   const [runningReport, setRunningReport] = useState(false);
@@ -55,14 +71,17 @@ export default function AnalyticsPage() {
 
   const loadAnalytics = useCallback(async () => {
     try {
-      const [aRes, pRes] = await Promise.all([fetch("/api/analytics"), fetch("/api/policies")]);
+      const [aRes, pRes] = await Promise.all([
+        fetch("/api/analytics"),
+        canManagePolicies ? fetch("/api/policies") : Promise.resolve(null),
+      ]);
       if (aRes.ok) {
         const a = await aRes.json();
         setBenchmarks(a.propertyBenchmarks);
         setForecast(a.forecast);
         setExceptions(a.exceptions);
       }
-      if (pRes.ok) {
+      if (pRes?.ok) {
         const { policy } = await pRes.json();
         setNoticeDays(policy.noticePeriodDays ?? 30);
         setDefaultDepositRupees((policy.defaultDepositPaise ?? 1000000) / 100);
@@ -74,7 +93,7 @@ export default function AnalyticsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [canManagePolicies]);
 
   useEffect(() => {
     loadAnalytics();
@@ -163,11 +182,13 @@ export default function AnalyticsPage() {
 
       <div className="flex gap-2 border-b border-zinc-200 mb-5 overflow-x-auto">
         {[
-          { id: "benchmarks", label: "Benchmarks & Forecast", icon: BarChart3 },
-          { id: "exceptions", label: `Exception Rules (${exceptions.length})`, icon: AlertTriangle },
-          { id: "reports", label: "Report Builder", icon: FileSpreadsheet },
-          { id: "policies", label: "Org Policies & Branding", icon: Sliders },
-        ].map((t) => {
+          { id: "benchmarks", label: "Benchmarks & Forecast", icon: BarChart3, visible: true },
+          { id: "exceptions", label: `Exception Rules (${exceptions.length})`, icon: AlertTriangle, visible: true },
+          { id: "reports", label: "Report Builder", icon: FileSpreadsheet, visible: allowedDatasets.length > 0 },
+          { id: "policies", label: "Org Policies & Branding", icon: Sliders, visible: canManagePolicies },
+        ]
+          .filter((t) => t.visible)
+          .map((t) => {
           const Icon = t.icon;
           return (
             <button
@@ -280,12 +301,11 @@ export default function AnalyticsPage() {
                   onChange={(e) => setDataset(e.target.value as typeof dataset)}
                   className="px-3 py-2 border border-zinc-300 rounded-lg text-sm"
                 >
-                  <option value="INVOICES">Invoices</option>
-                  <option value="PAYMENTS">Payments</option>
-                  <option value="EXPENSES">Expenses</option>
-                  <option value="RESIDENTS">Residents</option>
-                  <option value="ATTENDANCE">Attendance</option>
-                  <option value="LEAVE_PASSES">Leave Passes</option>
+                  {allowedDatasets.map((d) => (
+                    <option key={d.value} value={d.value}>
+                      {d.label}
+                    </option>
+                  ))}
                 </select>
                 <LoadingButton loading={runningReport} onClick={runReport} className="px-4 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg">
                   Generate Preview

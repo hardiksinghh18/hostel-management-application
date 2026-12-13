@@ -141,8 +141,32 @@ export default function ResidentsPage() {
   }, [loadAll]);
 
   useEffect(() => {
-    if (propertyId) loadVacantBeds(propertyId);
-  }, [propertyId, loadVacantBeds]);
+    if (!propertyId) return;
+    let active = true;
+    (async () => {
+      const res = await fetch(`/api/properties/${propertyId}/rooms`);
+      if (active && res.ok) {
+        const d = await res.json();
+        const beds: VacantBed[] = [];
+        for (const room of d.rooms) {
+          for (const bed of room.beds) {
+            if (bed.status === "VACANT") {
+              beds.push({
+                id: bed.id,
+                bedCode: bed.bedCode,
+                roomNumber: room.roomNumber,
+                monthlyRentPaise: bed.monthlyRentPaise,
+              });
+            }
+          }
+        }
+        setVacantBeds(beds);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [propertyId]);
 
   async function handleOnboard(e: React.FormEvent) {
     e.preventDefault();

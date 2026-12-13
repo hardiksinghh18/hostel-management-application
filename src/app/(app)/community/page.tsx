@@ -5,9 +5,15 @@ import { TableSkeleton } from "@/components/Skeleton";
 import { Modal } from "@/components/Modal";
 import { FormField } from "@/components/FormField";
 import { LoadingButton } from "@/components/LoadingButton";
+import { useCurrentUser } from "@/components/AppShell";
 import { CalendarClock, MessageSquareHeart, Users, Plus, CheckCircle2 } from "lucide-react";
 
 export default function CommunityPage() {
+  const currentUser = useCurrentUser();
+  const role = currentUser?.role ?? "";
+  const canAddAmenity = role === "OWNER" || role === "ADMIN";
+  const canListResidents = role === "OWNER" || role === "ADMIN" || role === "ACCOUNTANT" || role === "WARDEN";
+  const canViewPreferences = role === "OWNER" || role === "ADMIN" || role === "WARDEN";
   const [tab, setTab] = useState<"amenities" | "feedback" | "roommates">("amenities");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -39,18 +45,18 @@ export default function CommunityPage() {
   const loadAll = useCallback(async () => {
     try {
       const [pRes, rRes, aRes, fRes, prRes] = await Promise.all([
-        fetch("/api/properties"),
-        fetch("/api/residents?status=ACTIVE"),
+        canAddAmenity ? fetch("/api/properties") : Promise.resolve(null),
+        canListResidents ? fetch("/api/residents?status=ACTIVE") : Promise.resolve(null),
         fetch("/api/amenities"),
         fetch("/api/feedback"),
-        fetch("/api/preferences"),
+        canViewPreferences ? fetch("/api/preferences") : Promise.resolve(null),
       ]);
-      if (pRes.ok) {
+      if (pRes?.ok) {
         const p = await pRes.json();
         setProperties(p.properties);
         if (p.properties.length > 0 && !propertyId) setPropertyId(p.properties[0].id);
       }
-      if (rRes.ok) {
+      if (rRes?.ok) {
         const r = await rRes.json();
         setResidents(r.residents);
         if (r.residents.length > 0 && !bResidentId) setBResidentId(r.residents[0].id);
@@ -62,11 +68,11 @@ export default function CommunityPage() {
         if (a.amenities.length > 0 && !bAmenityId) setBAmenityId(a.amenities[0].id);
       }
       if (fRes.ok) setFeedbacks((await fRes.json()).feedbacks);
-      if (prRes.ok) setPeers((await prRes.json()).peers);
+      if (prRes?.ok) setPeers((await prRes.json()).peers);
     } finally {
       setLoading(false);
     }
-  }, [propertyId, bResidentId, bAmenityId]);
+  }, [propertyId, bResidentId, bAmenityId, canAddAmenity, canListResidents, canViewPreferences]);
 
   useEffect(() => {
     loadAll();
@@ -142,9 +148,11 @@ export default function CommunityPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <button onClick={() => setShowAmenityModal(true)} className="px-3.5 py-2 bg-white border border-zinc-200 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5">
-            <Plus className="w-4 h-4" /> Add Amenity
-          </button>
+          {canAddAmenity && (
+            <button onClick={() => setShowAmenityModal(true)} className="px-3.5 py-2 bg-white border border-zinc-200 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5">
+              <Plus className="w-4 h-4" /> Add Amenity
+            </button>
+          )}
           <button onClick={() => setShowBookModal(true)} className="px-3.5 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg flex items-center gap-1.5">
             <CalendarClock className="w-4 h-4" /> Book Slot
           </button>
@@ -160,10 +168,12 @@ export default function CommunityPage() {
 
       <div className="flex gap-2 border-b border-zinc-200 mb-5 overflow-x-auto">
         {[
-          { id: "amenities", label: "Amenity Reservations", icon: CalendarClock },
-          { id: "feedback", label: "Resident Pulse Feedback", icon: MessageSquareHeart },
-          { id: "roommates", label: "Opt-In Roommate Preferences", icon: Users },
-        ].map((t) => {
+          { id: "amenities", label: "Amenity Reservations", icon: CalendarClock, visible: true },
+          { id: "feedback", label: "Resident Pulse Feedback", icon: MessageSquareHeart, visible: true },
+          { id: "roommates", label: "Opt-In Roommate Preferences", icon: Users, visible: canViewPreferences },
+        ]
+          .filter((t) => t.visible)
+          .map((t) => {
           const Icon = t.icon;
           return (
             <button

@@ -8,6 +8,7 @@ import { FormField, inputTone } from "@/components/FormField";
 import { Modal } from "@/components/Modal";
 import { LoadingButton } from "@/components/LoadingButton";
 import { announcementFormSchema, validateWithZod, type FieldErrors } from "@/lib/validations";
+import { useCurrentUser } from "@/components/AppShell";
 import {
   BedDouble,
   IndianRupee,
@@ -41,6 +42,11 @@ interface AnnouncementItem {
 }
 
 export default function DashboardPage() {
+  const currentUser = useCurrentUser();
+  const role = currentUser?.role ?? "";
+  const canPostNotice = role === "OWNER" || role === "ADMIN";
+  const canAccessBilling = role === "OWNER" || role === "ADMIN" || role === "ACCOUNTANT";
+  const canAccessMaintenance = role === "OWNER" || role === "ADMIN" || role === "MAINTENANCE";
   const [kpis, setKpis] = useState<Kpis | null>(null);
   const [announcements, setAnnouncements] = useState<AnnouncementItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -50,8 +56,7 @@ export default function DashboardPage() {
   const [noticeErrors, setNoticeErrors] = useState<FieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
 
-  async function loadDashboard() {
-    setLoading(true);
+  const loadDashboard = async () => {
     try {
       const res = await fetch("/api/dashboard");
       if (res.ok) {
@@ -62,10 +67,25 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-  }
+  };
 
   useEffect(() => {
-    loadDashboard();
+    let active = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/dashboard");
+        if (active && res.ok) {
+          const data = await res.json();
+          setKpis(data.kpis);
+          setAnnouncements(data.announcements);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, []);
 
   async function handlePostAnnouncement(e: React.FormEvent) {
@@ -139,15 +159,17 @@ export default function DashboardPage() {
           >
             <Download className="w-4 h-4 text-zinc-500" /> Export CSV
           </button>
-          <button
-            onClick={() => {
-              setShowNoticeForm(!showNoticeForm);
-              setNoticeErrors({});
-            }}
-            className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs transition"
-          >
-            <Megaphone className="w-4 h-4" /> Post Notice
-          </button>
+          {canPostNotice && (
+            <button
+              onClick={() => {
+                setShowNoticeForm(!showNoticeForm);
+                setNoticeErrors({});
+              }}
+              className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs transition"
+            >
+              <Megaphone className="w-4 h-4" /> Post Notice
+            </button>
+          )}
         </div>
       </div>
 
@@ -282,24 +304,28 @@ export default function DashboardPage() {
                   </span>
                   <ArrowRight className="w-4 h-4 text-zinc-400" />
                 </Link>
-                <Link
-                  href="/billing"
-                  className="flex items-center justify-between p-3 rounded-lg border border-zinc-200/80 hover:border-zinc-400 hover:bg-zinc-50/70 transition"
-                >
-                  <span className="text-sm font-medium text-zinc-800">
-                    Collect Dues & Run Monthly Billing ({kpis.overdueInvoicesCount} open)
-                  </span>
-                  <ArrowRight className="w-4 h-4 text-zinc-400" />
-                </Link>
-                <Link
-                  href="/maintenance"
-                  className="flex items-center justify-between p-3 rounded-lg border border-zinc-200/80 hover:border-zinc-400 hover:bg-zinc-50/70 transition"
-                >
-                  <span className="text-sm font-medium text-zinc-800">
-                    Triage Maintenance Tickets ({kpis.openTicketsCount} open)
-                  </span>
-                  <ArrowRight className="w-4 h-4 text-zinc-400" />
-                </Link>
+                {canAccessBilling && (
+                  <Link
+                    href="/billing"
+                    className="flex items-center justify-between p-3 rounded-lg border border-zinc-200/80 hover:border-zinc-400 hover:bg-zinc-50/70 transition"
+                  >
+                    <span className="text-sm font-medium text-zinc-800">
+                      Collect Dues & Run Monthly Billing ({kpis.overdueInvoicesCount} open)
+                    </span>
+                    <ArrowRight className="w-4 h-4 text-zinc-400" />
+                  </Link>
+                )}
+                {canAccessMaintenance && (
+                  <Link
+                    href="/maintenance"
+                    className="flex items-center justify-between p-3 rounded-lg border border-zinc-200/80 hover:border-zinc-400 hover:bg-zinc-50/70 transition"
+                  >
+                    <span className="text-sm font-medium text-zinc-800">
+                      Triage Maintenance Tickets ({kpis.openTicketsCount} open)
+                    </span>
+                    <ArrowRight className="w-4 h-4 text-zinc-400" />
+                  </Link>
+                )}
               </div>
             </div>
 

@@ -31,7 +31,7 @@ const residentQuerySchema = z.object({
 export async function GET(req: NextRequest) {
   try {
     const user = await requireAuth();
-    requireRole(user, ["OWNER", "ADMIN", "ACCOUNTANT"]);
+    requireRole(user, ["OWNER", "ADMIN", "ACCOUNTANT", "WARDEN", "SAFEGUARDING"]);
 
     const { searchParams } = new URL(req.url);
     const { propertyId, status } = residentQuerySchema.parse({

@@ -26,6 +26,7 @@ const bookSlotSchema = z.object({
 export async function GET() {
   try {
     const user = await requireAuth();
+    requireRole(user, ["OWNER", "ADMIN", "WARDEN", "RESIDENT"]);
 
     const [amenities, bookings] = await Promise.all([
       prisma.amenity.findMany({
@@ -53,6 +54,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth();
+    requireRole(user, ["OWNER", "ADMIN", "WARDEN", "RESIDENT"]);
     const body = await req.json();
 
     if (body?.type === "BOOKING") {

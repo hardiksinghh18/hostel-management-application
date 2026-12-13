@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { createContext, useContext, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { LoadingButton } from "@/components/LoadingButton";
@@ -44,6 +44,12 @@ interface AppShellProps {
   children: React.ReactNode;
 }
 
+const UserContext = createContext<NavUser | null>(null);
+
+export function useCurrentUser(): NavUser | null {
+  return useContext(UserContext);
+}
+
 export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
@@ -63,6 +69,18 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
   }
 
   const navItems = [
+    {
+      href: "/portal",
+      label: "Resident Portal",
+      icon: Home,
+      roles: ["RESIDENT"],
+    },
+    {
+      href: "/guardian",
+      label: "Guardian Portal",
+      icon: HeartHandshake,
+      roles: ["GUARDIAN"],
+    },
     {
       href: "/dashboard",
       label: "Command Center",
@@ -134,18 +152,6 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
       label: "Audit Trail",
       icon: ShieldCheck,
       roles: ["OWNER", "ADMIN"],
-    },
-    {
-      href: "/portal",
-      label: "Resident Portal",
-      icon: Home,
-      roles: ["RESIDENT"],
-    },
-    {
-      href: "/guardian",
-      label: "Guardian Portal",
-      icon: HeartHandshake,
-      roles: ["GUARDIAN"],
     },
   ].filter((item) => item.roles.includes(user.role));
 
@@ -298,7 +304,7 @@ export function AppShell({ user, orgName, orgMode, children }: AppShellProps) {
 
       {/* Main Content */}
       <main className="flex-1 min-w-0 p-4 md:p-8 max-w-7xl mx-auto w-full">
-        {children}
+        <UserContext.Provider value={user}>{children}</UserContext.Provider>
       </main>
     </div>
   );
