@@ -13,6 +13,9 @@ const checkoutSchema = z.object({
       })
     )
     .default([]),
+  enforceNoticePeriod: z.boolean().default(true),
+  waiveNoticePeriod: z.boolean().default(false),
+  requireApproval: z.boolean().default(true),
 });
 
 export async function POST(
@@ -32,6 +35,9 @@ export async function POST(
       actorId: user.userId,
       stayId,
       deductions: data.deductions,
+      enforceNoticePeriod: data.enforceNoticePeriod,
+      waiveNoticePeriod: data.waiveNoticePeriod,
+      requireApproval: data.requireApproval,
     });
 
     return NextResponse.json({ settlement }, { status: 201 });

@@ -13,7 +13,7 @@ import {
   validateWithZod,
   type FieldErrors,
 } from "@/lib/validations";
-import { ReceiptIndianRupee, CalendarPlus, CheckCircle2, LogOut, Wallet } from "lucide-react";
+import { ReceiptIndianRupee, CalendarPlus, CheckCircle2, LogOut, Wallet, Download, AlertTriangle } from "lucide-react";
 
 interface InvoiceItem {
   id: string;
@@ -53,9 +53,22 @@ interface ExpenseItem {
   property: { name: string };
 }
 
+interface PaymentItem {
+  id: string;
+  amountPaise: number;
+  excessCreditPaise: number;
+  method: string;
+  referenceNo: string | null;
+  receiptNumber: string | null;
+  paidAt: string;
+  resident: { id: string; fullName: string };
+  invoice: { id: string; billingPeriod: string } | null;
+}
+
 export default function BillingPage() {
-  const [tab, setTab] = useState<"invoices" | "ledger" | "checkout" | "expenses">("invoices");
+  const [tab, setTab] = useState<"invoices" | "payments" | "ledger" | "checkout" | "expenses">("invoices");
   const [invoices, setInvoices] = useState<InvoiceItem[]>([]);
+  const [payments, setPayments] = useState<PaymentItem[]>([]);
   const [ledger, setLedger] = useState<LedgerItem[]>([]);
   const [residents, setResidents] = useState<ActiveResident[]>([]);
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
@@ -73,13 +86,19 @@ export default function BillingPage() {
   const [billingPeriod, setBillingPeriod] = useState("2026-12");
 
   const [payTarget, setPayTarget] = useState<InvoiceItem | null>(null);
+  const [payIdempotencyKey, setPayIdempotencyKey] = useState("");
   const [payAmountRupees, setPayAmountRupees] = useState(0);
   const [payMethod, setPayMethod] = useState<"UPI" | "CASH" | "BANK_TRANSFER" | "CARD">("UPI");
   const [payRef, setPayRef] = useState("");
+  const [applyingLateFees, setApplyingLateFees] = useState(false);
+  const [discountTarget, setDiscountTarget] = useState<InvoiceItem | null>(null);
+  const [discountRupees, setDiscountRupees] = useState(0);
+  const [discountReason, setDiscountReason] = useState("Concession");
 
   const [checkoutStayId, setCheckoutStayId] = useState("");
   const [deductionReason, setDeductionReason] = useState("Room cleaning & minor repair");
   const [deductionRupees, setDeductionRupees] = useState(0);
+  const [waiveNoticePeriod, setWaiveNoticePeriod] = useState(false);
 
   const [expPropId, setExpPropId] = useState("");
   const [expCategory, setExpCategory] = useState("Utilities");
@@ -89,8 +108,9 @@ export default function BillingPage() {
 
   const loadAll = useCallback(async () => {
     try {
-      const [invRes, ledRes, resRes, expRes, propRes] = await Promise.all([
+      const [invRes, payRes, ledRes, resRes, expRes, propRes] = await Promise.all([
         fetch("/api/invoices"),
+        fetch("/api/payments"),
         fetch("/api/ledger"),
         fetch("/api/residents?status=ACTIVE"),
         fetch("/api/expenses"),
@@ -98,6 +118,7 @@ export default function BillingPage() {
       ]);
 
       if (invRes.ok) setInvoices((await invRes.json()).invoices);
+      if (payRes.ok) setPayments((await payRes.json()).payments);
       if (ledRes.ok) setLedger((await ledRes.json()).entries);
       if (resRes.ok) setResidents((await resRes.json()).residents);
       if (expRes.ok) setExpenses((await expRes.json()).expenses);
@@ -164,6 +185,7 @@ export default function BillingPage() {
           amountPaise: rupeesToPaise(parsed.data.amountRupees),
           method: parsed.data.method,
           referenceNo: parsed.data.referenceNo || undefined,
+          idempotencyKey: payIdempotencyKey || undefined,
         }),
       });
       const data = await res.json();
@@ -172,11 +194,68 @@ export default function BillingPage() {
         return;
       }
       setPayTarget(null);
+      setPayIdempotencyKey("");
       setPayRef("");
-      setSuccessMsg("Payment recorded and ledger updated.");
+      setSuccessMsg(
+        data.duplicate
+          ? "Duplicate submission prevented — original payment preserved."
+          : data.payment?.excessCreditPaise > 0
+          ? `Payment recorded! Excess ${formatINR(data.payment.excessCreditPaise)} saved as resident credit.`
+          : "Payment recorded and ledger updated."
+      );
       await loadAll();
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleApplyDiscount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!discountTarget || discountRupees <= 0) return;
+    setError("");
+    setSubmitting(true);
+    try {
+      const res = await fetch(`/api/invoices/${discountTarget.id}/discount`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          discountPaise: rupeesToPaise(discountRupees),
+          reason: discountReason,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to apply discount");
+        return;
+      }
+      setDiscountTarget(null);
+      setDiscountRupees(0);
+      setSuccessMsg("Discount applied and ledger updated.");
+      await loadAll();
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleApplyLateFees() {
+    setError("");
+    setSuccessMsg("");
+    setApplyingLateFees(true);
+    try {
+      const res = await fetch("/api/invoices/late-fees", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ billingPeriod, feePaise: 25000 }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to apply late fees");
+        return;
+      }
+      setSuccessMsg(`Late fees (₹250) applied to ${data.appliedCount} overdue invoice(s).`);
+      await loadAll();
+    } finally {
+      setApplyingLateFees(false);
     }
   }
 
@@ -208,7 +287,7 @@ export default function BillingPage() {
       const res = await fetch(`/api/stays/${parsed.data.stayId}/checkout`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ deductions }),
+        body: JSON.stringify({ deductions, waiveNoticePeriod, requireApproval: true }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -217,10 +296,13 @@ export default function BillingPage() {
       }
       setCheckoutStayId("");
       setDeductionRupees(0);
+      setWaiveNoticePeriod(false);
       setSuccessMsg(
-        `Checkout settled! Held: ${formatINR(data.settlement.depositHeldPaise)}, Deductions: ${formatINR(
+        `Checkout initiated! Held: ${formatINR(data.settlement.depositHeldPaise)}, Deductions & Dues: ${formatINR(
           data.settlement.deductionsPaise
-        )}, Refunded: ${formatINR(data.settlement.refundedPaise)}. Bed released to Cleaning.`
+        )}, Refundable: ${formatINR(data.settlement.refundablePaise)} (${
+          data.settlement.status === "DRAFT" ? "Awaiting Maker-Checker approval in Governance" : "Settled"
+        }).`
       );
       await loadAll();
     } finally {
@@ -298,6 +380,15 @@ export default function BillingPage() {
             {!generating && <CalendarPlus className="w-4 h-4" />}
             Run Billing Cycle
           </LoadingButton>
+          <LoadingButton
+            loading={applyingLateFees}
+            loadingText="Applying..."
+            onClick={handleApplyLateFees}
+            className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg shadow-2xs"
+          >
+            {!applyingLateFees && <AlertTriangle className="w-4 h-4 text-amber-600" />}
+            Apply Late Fees
+          </LoadingButton>
         </div>
       </div>
 
@@ -314,7 +405,8 @@ export default function BillingPage() {
 
       <div className="flex gap-2 border-b border-zinc-200 mb-5 overflow-x-auto">
         {[
-          { id: "invoices", label: "Invoices & Payments" },
+          { id: "invoices", label: "Invoices" },
+          { id: "payments", label: "Payments & Receipts" },
           { id: "ledger", label: "Append-Only Ledger" },
           { id: "checkout", label: "Checkout & Deposit Settlement" },
           { id: "expenses", label: "Property Expenses" },
@@ -454,17 +546,85 @@ export default function BillingPage() {
                         </td>
                         <td className="px-4 py-3.5 text-right">
                           {inv.status !== "PAID" && inv.status !== "VOID" && (
-                            <button
-                              onClick={() => {
-                                setPayTarget(inv);
-                                setPayErrors({});
-                                setPayAmountRupees((inv.amountPaise - inv.paidPaise) / 100);
-                              }}
-                              className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 font-medium"
-                            >
-                              <ReceiptIndianRupee className="w-3.5 h-3.5" /> Record Payment
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                onClick={() => {
+                                  setDiscountTarget(inv);
+                                  setDiscountRupees(0);
+                                  setDiscountReason("Concession");
+                                }}
+                                className="inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-50 font-medium"
+                              >
+                                Discount
+                              </button>
+                              <button
+                                onClick={() => {
+                                  setPayTarget(inv);
+                                  setPayIdempotencyKey(
+                                    typeof crypto !== "undefined" && crypto.randomUUID
+                                      ? crypto.randomUUID()
+                                      : `PAY-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+                                  );
+                                  setPayErrors({});
+                                  setPayAmountRupees((inv.amountPaise - inv.paidPaise) / 100);
+                                }}
+                                className="inline-flex items-center gap-1 text-xs px-3 py-1.5 rounded-md bg-zinc-950 text-white hover:bg-zinc-800 font-medium"
+                              >
+                                <ReceiptIndianRupee className="w-3.5 h-3.5" /> Record Payment
+                              </button>
+                            </div>
                           )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {tab === "payments" && (
+            <div className="bg-white rounded-xl border border-zinc-200/80 overflow-x-auto shadow-xs">
+              <table className="w-full text-sm text-left">
+                <thead className="bg-zinc-50/80 text-zinc-500 text-[11px] font-semibold uppercase tracking-wider border-b border-zinc-200/80">
+                  <tr>
+                    <th className="px-4 py-3">Receipt #</th>
+                    <th className="px-4 py-3">Resident</th>
+                    <th className="px-4 py-3">Method</th>
+                    <th className="px-4 py-3">Amount</th>
+                    <th className="px-4 py-3 text-right">Receipt</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100">
+                  {payments.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-8 text-center text-zinc-500">
+                        No payments recorded yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    payments.map((p) => (
+                      <tr key={p.id} className="hover:bg-zinc-50/70">
+                        <td className="px-4 py-3 font-mono text-xs text-zinc-700">
+                          {p.receiptNumber || p.id.slice(-8).toUpperCase()}
+                        </td>
+                        <td className="px-4 py-3 font-medium text-zinc-900">{p.resident.fullName}</td>
+                        <td className="px-4 py-3 text-zinc-600">{p.method}</td>
+                        <td className="px-4 py-3 font-semibold text-emerald-700">
+                          {formatINR(p.amountPaise)}
+                          {p.excessCreditPaise > 0 && (
+                            <span className="ml-1.5 text-[11px] font-normal text-zinc-500">
+                              (+{formatINR(p.excessCreditPaise)} credit)
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <a
+                            href={`/api/payments/${p.id}/receipt`}
+                            className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded border border-zinc-200 hover:bg-zinc-50 text-zinc-800 font-medium"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download
+                          </a>
                         </td>
                       </tr>
                     ))
@@ -564,6 +724,15 @@ export default function BillingPage() {
                   />
                 </FormField>
               </div>
+              <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={waiveNoticePeriod}
+                  onChange={(e) => setWaiveNoticePeriod(e.target.checked)}
+                  className="rounded border-zinc-300"
+                />
+                Waive notice period requirement (requires Owner/Admin/Accountant authorization)
+              </label>
               <LoadingButton
                 type="submit"
                 loading={submitting}
@@ -682,6 +851,54 @@ export default function BillingPage() {
           )}
         </>
       )}
+
+      <Modal
+        open={Boolean(discountTarget)}
+        onClose={() => setDiscountTarget(null)}
+        title={`Apply Concession — ${discountTarget?.resident.fullName}`}
+        description={`Remaining balance: ${
+          discountTarget ? formatINR(discountTarget.amountPaise - discountTarget.paidPaise) : ""
+        }`}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleApplyDiscount} className="space-y-4">
+          <FormField label="Discount Amount (₹)" required>
+            <input
+              type="number"
+              min={1}
+              required
+              value={discountRupees || ""}
+              onChange={(e) => setDiscountRupees(Number(e.target.value))}
+              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+            />
+          </FormField>
+          <FormField label="Concession Reason" required>
+            <input
+              required
+              value={discountReason}
+              onChange={(e) => setDiscountReason(e.target.value)}
+              className="w-full px-3 py-2 border border-zinc-300 rounded-lg text-sm text-zinc-900"
+            />
+          </FormField>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setDiscountTarget(null)}
+              className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+            >
+              Cancel
+            </button>
+            <LoadingButton
+              type="submit"
+              loading={submitting}
+              loadingText="Applying..."
+              className="px-4 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg"
+            >
+              Apply Discount
+            </LoadingButton>
+          </div>
+        </form>
+      </Modal>
     </>
   );
 }

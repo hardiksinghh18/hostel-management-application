@@ -68,12 +68,21 @@ export default function AnalyticsPage() {
   const [supportEmail, setSupportEmail] = useState("");
   const [brandTagline, setBrandTagline] = useState("");
   const [savingPolicy, setSavingPolicy] = useState(false);
+  const [subscription, setSubscription] = useState<{
+    plan: "STARTER" | "GROWTH" | "ENTERPRISE";
+    subscriptionStatus: string;
+    maxProperties: number;
+    maxBeds: number;
+  } | null>(null);
+  const [subUsage, setSubUsage] = useState({ properties: 0, beds: 0 });
+  const [updatingPlan, setUpdatingPlan] = useState(false);
 
   const loadAnalytics = useCallback(async () => {
     try {
-      const [aRes, pRes] = await Promise.all([
+      const [aRes, pRes, sRes] = await Promise.all([
         fetch("/api/analytics"),
         canManagePolicies ? fetch("/api/policies") : Promise.resolve(null),
+        canManagePolicies ? fetch("/api/subscription") : Promise.resolve(null),
       ]);
       if (aRes.ok) {
         const a = await aRes.json();
@@ -90,10 +99,36 @@ export default function AnalyticsPage() {
         setSupportEmail(policy.supportEmail ?? "");
         setBrandTagline(policy.brandTagline ?? "");
       }
+      if (sRes?.ok) {
+        const s = await sRes.json();
+        setSubscription(s.subscription);
+        setSubUsage(s.usage);
+      }
     } finally {
       setLoading(false);
     }
   }, [canManagePolicies]);
+
+  async function updatePlan(plan: "STARTER" | "GROWTH" | "ENTERPRISE") {
+    setUpdatingPlan(true);
+    setError("");
+    try {
+      const res = await fetch("/api/subscription", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plan }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to update plan");
+        return;
+      }
+      setSubscription(data.subscription);
+      setSuccessMsg(`Subscription switched to ${plan} plan.`);
+    } finally {
+      setUpdatingPlan(false);
+    }
+  }
 
   useEffect(() => {
     loadAnalytics();
@@ -339,7 +374,43 @@ export default function AnalyticsPage() {
           )}
 
           {tab === "policies" && (
-            <form onSubmit={savePolicy} className="bg-white p-6 rounded-xl border border-zinc-200/80 max-w-xl shadow-xs space-y-4">
+            <div className="space-y-6 max-w-xl">
+              {subscription && (
+                <div className="bg-white p-6 rounded-xl border border-zinc-200/80 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h2 className="font-semibold text-sm text-zinc-950">Subscription Plan & Quotas</h2>
+                      <p className="text-xs text-zinc-500">
+                        Status: <span className="font-semibold text-emerald-700">{subscription.subscriptionStatus}</span> • Properties: {subUsage.properties}/{subscription.maxProperties} • Beds: {subUsage.beds}/{subscription.maxBeds}
+                      </p>
+                    </div>
+                    <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-zinc-950 text-white">
+                      {subscription.plan}
+                    </span>
+                  </div>
+                  {role === "OWNER" && (
+                    <div className="flex gap-2 pt-1">
+                      {(["STARTER", "GROWTH", "ENTERPRISE"] as const).map((p) => (
+                        <LoadingButton
+                          key={p}
+                          loading={updatingPlan && subscription.plan !== p}
+                          disabled={subscription.plan === p || updatingPlan}
+                          onClick={() => updatePlan(p)}
+                          className={`text-xs px-3 py-1.5 rounded-lg border ${
+                            subscription.plan === p
+                              ? "bg-zinc-100 text-zinc-500 border-zinc-200"
+                              : "bg-white text-zinc-800 border-zinc-300 hover:bg-zinc-50"
+                          }`}
+                        >
+                          {p}
+                        </LoadingButton>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <form onSubmit={savePolicy} className="bg-white p-6 rounded-xl border border-zinc-200/80 shadow-xs space-y-4">
               <h2 className="font-semibold text-sm text-zinc-950">Organization Policy Template & Support Info</h2>
               <div className="grid grid-cols-2 gap-3">
                 <FormField label="Notice Period (Days)" required>
@@ -366,6 +437,7 @@ export default function AnalyticsPage() {
                 Save Policy
               </LoadingButton>
             </form>
+            </div>
           )}
         </>
       )}

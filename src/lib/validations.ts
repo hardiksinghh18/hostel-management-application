@@ -20,6 +20,15 @@ export function validateWithZod<T>(
   return { success: false, fieldErrors };
 }
 
+export const strongPasswordSchema = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .max(100, "Password is too long")
+  .regex(/[A-Z]/, "Password must include at least 1 uppercase letter")
+  .regex(/[a-z]/, "Password must include at least 1 lowercase letter")
+  .regex(/[0-9]/, "Password must include at least 1 number")
+  .regex(/[^A-Za-z0-9]/, "Password must include at least 1 special character");
+
 export const loginFormSchema = z.object({
   email: z.string().trim().email("Enter a valid email address"),
   password: z.string().min(1, "Password is required"),
@@ -39,7 +48,7 @@ export const registerFormSchema = z.object({
     .refine((v) => v === "" || v.length >= 8, "Phone must be at least 8 digits")
     .optional(),
   email: z.string().trim().email("Enter a valid email address"),
-  password: z.string().min(6, "Password must be at least 6 characters").max(100),
+  password: strongPasswordSchema,
 });
 
 export const propertyFormSchema = z.object({

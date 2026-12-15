@@ -12,6 +12,7 @@ interface GuardianChildLink {
   resident: {
     id: string;
     fullName: string;
+    status: string;
     property: { name: string };
     stays: { bed: { bedCode: string } }[];
     invoices: { id: string; billingPeriod: string; amountPaise: number; paidPaise: number; status: string }[];
@@ -101,7 +102,14 @@ export default function GuardianPortalPage() {
             <div key={resident.id} className="bg-white p-6 rounded-xl border border-zinc-200/80 shadow-xs space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-zinc-100 pb-4">
                 <div>
-                  <h2 className="text-lg font-semibold text-zinc-950">{resident.fullName}</h2>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-semibold text-zinc-950">{resident.fullName}</h2>
+                    {resident.status === "NOTICE" && (
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+                        ON NOTICE
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-zinc-500">
                     {relationship} • {resident.property.name}{" "}
                     {resident.stays[0] ? `• Bed ${resident.stays[0].bed.bedCode}` : ""}

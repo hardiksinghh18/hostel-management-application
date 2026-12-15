@@ -14,12 +14,14 @@ interface PortalData {
     fullName: string;
     phone: string;
     kycStatus: string;
+    status: string;
     property: { name: string; address: string; city: string };
     stays: {
       id: string;
       monthlyRentPaise: number;
       depositPaise: number;
       checkInDate: string;
+      noticeDate?: string | null;
       bed: { bedCode: string; room: { roomNumber: string; floor: number; roomType: string } };
     }[];
     invoices: {
@@ -142,13 +144,23 @@ export default function ResidentPortalPage() {
 
   return (
     <>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
-          Welcome, {resident.fullName}
-        </h1>
-        <p className="text-sm text-zinc-500">
-          {resident.property.name} • {resident.property.address}, {resident.property.city}
-        </p>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
+            Welcome, {resident.fullName}
+          </h1>
+          <p className="text-sm text-zinc-500">
+            {resident.property.name} • {resident.property.address}, {resident.property.city}
+          </p>
+        </div>
+        {resident.status === "NOTICE" && (
+          <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-800">
+            Notice Period Active
+            {activeStay?.noticeDate
+              ? ` (Started ${new Date(activeStay.noticeDate).toLocaleDateString("en-IN")})`
+              : ""}
+          </span>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">

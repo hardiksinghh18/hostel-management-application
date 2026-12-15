@@ -8,6 +8,7 @@ const generateSchema = z.object({
   propertyId: z.string().optional(),
   billingPeriod: z.string().regex(/^\d{4}-\d{2}$/, "Use YYYY-MM format"),
   dueDate: z.string().optional(),
+  defaultDiscountPaise: z.coerce.number().int().min(0).optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -28,6 +29,7 @@ export async function POST(req: NextRequest) {
       propertyId: user.propertyId ?? data.propertyId,
       billingPeriod: data.billingPeriod,
       dueDate: data.dueDate ? new Date(data.dueDate) : new Date(Date.now() + 5 * 86400000),
+      defaultDiscountPaise: data.defaultDiscountPaise,
     });
 
     return NextResponse.json(result, { status: 201 });

@@ -14,7 +14,7 @@ import {
   validateWithZod,
   type FieldErrors,
 } from "@/lib/validations";
-import { UserPlus, Upload, ArrowRightLeft, BedDouble, CheckCircle2, Pencil } from "lucide-react";
+import { UserPlus, Upload, ArrowRightLeft, BedDouble, CheckCircle2, Pencil, FileText, Trash2, Download, Eye } from "lucide-react";
 
 interface PropertyOption {
   id: string;
@@ -37,12 +37,27 @@ interface ResidentItem {
   emergencyContactPhone: string;
   kycStatus: "PENDING" | "VERIFIED" | "REJECTED";
   agreementSigned: boolean;
+  creditBalancePaise?: number;
   status: string;
   property: { id: string; name: string };
   stays: {
     id: string;
+    status: string;
+    holdExpiresAt?: string | null;
+    noticeDate?: string | null;
     bed: { id: string; bedCode: string; room: { roomNumber: string } };
   }[];
+  documents?: DocItem[];
+}
+
+interface DocItem {
+  id: string;
+  docType: "AADHAAR" | "PAN" | "PASSPORT" | "AGREEMENT" | "OTHER";
+  fileName: string;
+  mimeType: string;
+  fileSizeBytes: number;
+  contentBase64?: string;
+  createdAt: string;
 }
 
 export default function ResidentsPage() {
@@ -60,6 +75,7 @@ export default function ResidentsPage() {
   const [showImport, setShowImport] = useState(false);
   const [allocateTarget, setAllocateTarget] = useState<ResidentItem | null>(null);
   const [transferTarget, setTransferTarget] = useState<ResidentItem | null>(null);
+  const [viewTarget, setViewTarget] = useState<ResidentItem | null>(null);
   const [editTarget, setEditTarget] = useState<ResidentItem | null>(null);
   const [editFullName, setEditFullName] = useState("");
   const [editPhone, setEditPhone] = useState("");
@@ -69,6 +85,12 @@ export default function ResidentsPage() {
   const [editKycStatus, setEditKycStatus] = useState<"PENDING" | "VERIFIED" | "REJECTED">("PENDING");
   const [editAgreementSigned, setEditAgreementSigned] = useState(false);
   const [editErrors, setEditErrors] = useState<FieldErrors>({});
+  const [docs, setDocs] = useState<DocItem[]>([]);
+  const [docType, setDocType] = useState<DocItem["docType"]>("AGREEMENT");
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  const [allocateMode, setAllocateMode] = useState<"ALLOCATE" | "RESERVE">("ALLOCATE");
+  const [csvBatchId, setCsvBatchId] = useState("");
+  const [busyStayId, setBusyStayId] = useState<string | null>(null);
 
   const [propertyId, setPropertyId] = useState("");
   const [fullName, setFullName] = useState("");
@@ -80,6 +102,8 @@ export default function ResidentsPage() {
   const [agreementSigned] = useState(true);
   const [createPortalLogin, setCreatePortalLogin] = useState(true);
   const [selectedBedId, setSelectedBedId] = useState("");
+  const [onboardDocType, setOnboardDocType] = useState<DocItem["docType"]>("AADHAAR");
+  const [onboardDocFile, setOnboardDocFile] = useState<File | null>(null);
 
   const [csvText, setCsvText] = useState(
     "fullName,phone,email,emergencyContactName,emergencyContactPhone,openingBalanceRupees\nRohan Verma,9811122233,rohan@student.in,Suresh Verma,9811122200,0\nAnanya Iyer,9822233344,ananya@student.in,Meera Iyer,9822233300,1500"
@@ -211,6 +235,25 @@ export default function ResidentsPage() {
         setError(data.error || "Failed to onboard resident");
         return;
       }
+      if (onboardDocFile && data.resident?.id) {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result));
+          reader.onerror = () => reject(new Error("File read failed"));
+          reader.readAsDataURL(onboardDocFile);
+        });
+        await fetch(`/api/residents/${data.resident.id}/documents`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            docType: onboardDocType,
+            fileName: onboardDocFile.name,
+            mimeType: onboardDocFile.type || "application/octet-stream",
+            fileSizeBytes: onboardDocFile.size,
+            contentBase64: dataUrl,
+          }),
+        });
+      }
       setShowOnboard(false);
       setFullName("");
       setPhone("");
@@ -218,6 +261,7 @@ export default function ResidentsPage() {
       setEmergencyName("");
       setEmergencyPhone("");
       setSelectedBedId("");
+      setOnboardDocFile(null);
       setSuccessMsg("Resident onboarded successfully.");
       await loadAll();
       if (propertyId) await loadVacantBeds(propertyId);
@@ -229,11 +273,17 @@ export default function ResidentsPage() {
   async function handleCsvPreview() {
     setError("");
     setSubmitting(true);
+    const batchKey =
+      csvBatchId ||
+      (typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `BATCH-${Date.now()}`);
+    setCsvBatchId(batchKey);
     try {
       const res = await fetch("/api/residents/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId, dryRun: true, csvText }),
+        body: JSON.stringify({ propertyId, dryRun: true, csvText, batchId: batchKey }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -253,7 +303,7 @@ export default function ResidentsPage() {
       const res = await fetch("/api/residents/import", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ propertyId, dryRun: false, csvText }),
+        body: JSON.stringify({ propertyId, dryRun: false, csvText, batchId: csvBatchId || undefined }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -262,7 +312,12 @@ export default function ResidentsPage() {
       }
       setShowImport(false);
       setDryRunResult(null);
-      setSuccessMsg(`Imported ${data.importedCount} resident(s) (${data.duplicatesSkipped} duplicates skipped).`);
+      setCsvBatchId("");
+      setSuccessMsg(
+        data.duplicateBatch
+          ? "Batch already imported — duplicate import prevented."
+          : `Imported ${data.importedCount} resident(s) (${data.duplicatesSkipped} duplicates skipped).`
+      );
       await loadAll();
     } finally {
       setSubmitting(false);
@@ -281,7 +336,8 @@ export default function ResidentsPage() {
     setModalErrors({});
     setSubmitting(true);
     try {
-      const res = await fetch("/api/stays/allocate", {
+      const endpoint = allocateMode === "RESERVE" ? "/api/stays/reserve" : "/api/stays/allocate";
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ residentId: allocateTarget.id, bedId: parsed.data.bedId }),
@@ -293,11 +349,53 @@ export default function ResidentsPage() {
       }
       setAllocateTarget(null);
       setModalBedId("");
-      setSuccessMsg("Bed allocated atomically.");
+      setSuccessMsg(
+        allocateMode === "RESERVE"
+          ? "Bed reserved for 48 hours (awaiting explicit check-in)."
+          : "Bed allocated and resident checked in."
+      );
       await loadAll();
       if (propertyId) await loadVacantBeds(propertyId);
     } finally {
       setSubmitting(false);
+    }
+  }
+
+  async function handleCheckInReservation(stayId: string) {
+    setBusyStayId(`ci:${stayId}`);
+    setError("");
+    try {
+      const res = await fetch(`/api/stays/${stayId}/check-in`, { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Check-in failed");
+        return;
+      }
+      setSuccessMsg("Reservation checked in! Bed is now Occupied.");
+      await loadAll();
+    } finally {
+      setBusyStayId(null);
+    }
+  }
+
+  async function handleRecordNotice(stayId: string) {
+    setBusyStayId(`notice:${stayId}`);
+    setError("");
+    try {
+      const res = await fetch(`/api/stays/${stayId}/notice`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Failed to record notice");
+        return;
+      }
+      setSuccessMsg("Notice period started for resident.");
+      await loadAll();
+    } finally {
+      setBusyStayId(null);
     }
   }
 
@@ -336,6 +434,80 @@ export default function ResidentsPage() {
     }
   }
 
+  async function loadResidentDocs(residentId: string) {
+    const res = await fetch(`/api/residents/${residentId}/documents`);
+    if (res.ok) {
+      setDocs((await res.json()).documents);
+    }
+  }
+
+  async function handleDocumentUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    if (!editTarget || !e.target.files?.[0]) return;
+    const file = e.target.files[0];
+    if (file.size > 2 * 1024 * 1024) {
+      setError("Document must be 2MB or smaller.");
+      return;
+    }
+    setUploadingDoc(true);
+    setError("");
+    try {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("File read failed"));
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch(`/api/residents/${editTarget.id}/documents`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          docType,
+          fileName: file.name,
+          mimeType: file.type || "application/octet-stream",
+          fileSizeBytes: file.size,
+          contentBase64: dataUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error || "Document upload failed");
+        return;
+      }
+      await loadResidentDocs(editTarget.id);
+      await loadAll();
+      if (docType === "AGREEMENT") setEditAgreementSigned(true);
+    } finally {
+      setUploadingDoc(false);
+      e.target.value = "";
+    }
+  }
+
+  async function handleDeleteDoc(docId: string) {
+    if (!editTarget) return;
+    const res = await fetch(`/api/residents/${editTarget.id}/documents?docId=${docId}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      await loadResidentDocs(editTarget.id);
+      await loadAll();
+    }
+  }
+
+  async function handleDownloadDoc(residentId: string, doc: DocItem) {
+    let href = doc.contentBase64;
+    if (!href) {
+      const res = await fetch(`/api/residents/${residentId}/documents?docId=${doc.id}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      href = data.document?.contentBase64;
+    }
+    if (!href) return;
+    const a = document.createElement("a");
+    a.href = href;
+    a.download = doc.fileName;
+    a.click();
+  }
+
   function openEditModal(r: ResidentItem) {
     setEditTarget(r);
     setEditFullName(r.fullName);
@@ -346,6 +518,7 @@ export default function ResidentsPage() {
     setEditKycStatus(r.kycStatus);
     setEditAgreementSigned(r.agreementSigned);
     setEditErrors({});
+    setDocs(r.documents ?? []);
     setError("");
   }
 
@@ -398,15 +571,15 @@ export default function ResidentsPage() {
             Onboard residents, run atomic bed allocations/transfers, and import spreadsheets via CSV.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex gap-2 shrink-0">
           <button
             onClick={() => {
               setShowImport(!showImport);
               setShowOnboard(false);
             }}
-            className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
+            className="px-3.5 py-2 bg-white border border-zinc-200 hover:bg-zinc-50 text-zinc-800 text-sm font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
           >
-            <Upload className="w-4 h-4 text-zinc-500" />
+            <Upload className="w-4 h-4 text-zinc-500 shrink-0" />
             CSV Import
           </button>
           <button
@@ -415,9 +588,9 @@ export default function ResidentsPage() {
               setShowImport(false);
               setOnboardErrors({});
             }}
-            className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg flex items-center gap-1.5 shadow-2xs"
+            className="px-3.5 py-2 bg-zinc-950 hover:bg-zinc-800 text-white text-sm font-medium rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-2xs"
           >
-            <UserPlus className="w-4 h-4" />
+            <UserPlus className="w-4 h-4 shrink-0" />
             Onboard Resident
           </button>
         </div>
@@ -535,6 +708,48 @@ export default function ResidentsPage() {
             </span>
           </label>
 
+          <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 flex flex-wrap items-center justify-between gap-2">
+            <div className="text-xs">
+              <span className="font-semibold text-zinc-900 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-zinc-500" /> Attach KYC / Agreement Document
+              </span>
+              <span className="text-[11px] text-zinc-500 block mt-0.5">
+                {onboardDocFile
+                  ? `Selected: ${onboardDocFile.name}`
+                  : "Optional — can also be uploaded or updated after onboarding (max 2MB)"}
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <select
+                value={onboardDocType}
+                onChange={(e) => setOnboardDocType(e.target.value as DocItem["docType"])}
+                className="px-2.5 py-1.5 text-xs border border-zinc-300 rounded-md bg-white text-zinc-800"
+              >
+                <option value="AADHAAR">Aadhaar</option>
+                <option value="PAN">PAN</option>
+                <option value="PASSPORT">Passport</option>
+                <option value="AGREEMENT">Agreement</option>
+                <option value="OTHER">Other</option>
+              </select>
+              <label className="inline-flex items-center justify-center whitespace-nowrap shrink-0 text-xs font-medium px-3 py-1.5 rounded-md bg-white border border-zinc-300 text-zinc-800 cursor-pointer hover:bg-zinc-100 transition">
+                Choose File
+                <input
+                  type="file"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    if (f && f.size > 2 * 1024 * 1024) {
+                      setError("Document must be 2MB or smaller.");
+                      e.target.value = "";
+                      return;
+                    }
+                    setOnboardDocFile(f);
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -638,6 +853,7 @@ export default function ResidentsPage() {
               ))}
             </div>
           )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -668,6 +884,103 @@ export default function ResidentsPage() {
             )}
           </div>
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(viewTarget)}
+        onClose={() => setViewTarget(null)}
+        title={viewTarget ? viewTarget.fullName : "Resident Details"}
+        description={viewTarget ? `${viewTarget.property.name} • ${viewTarget.status}` : undefined}
+        maxWidthClass="max-w-lg"
+      >
+        {viewTarget && (
+          <div className="space-y-4 text-sm">
+            <div className="grid grid-cols-2 gap-3 bg-zinc-50 p-3.5 rounded-lg border border-zinc-200/70 text-xs">
+              <div>
+                <p className="text-zinc-500">Phone</p>
+                <p className="font-medium text-zinc-900 mt-0.5">{viewTarget.phone}</p>
+              </div>
+              <div>
+                <p className="text-zinc-500">Email</p>
+                <p className="font-medium text-zinc-900 mt-0.5">{viewTarget.email || "—"}</p>
+              </div>
+              <div>
+                <p className="text-zinc-500">KYC & Agreement</p>
+                <p className="font-medium text-zinc-900 mt-0.5">
+                  {viewTarget.kycStatus} • {viewTarget.agreementSigned ? "Agreement Signed" : "No Agreement"}
+                </p>
+              </div>
+              <div>
+                <p className="text-zinc-500">Stay / Bed</p>
+                <p className="font-medium text-zinc-900 mt-0.5">
+                  {viewTarget.stays[0]
+                    ? `Bed ${viewTarget.stays[0].bed.bedCode} (${viewTarget.stays[0].status})`
+                    : "No active bed"}
+                </p>
+              </div>
+              <div>
+                <p className="text-zinc-500">Emergency Contact</p>
+                <p className="font-medium text-zinc-900 mt-0.5">
+                  {viewTarget.emergencyContactName} ({viewTarget.emergencyContactPhone})
+                </p>
+              </div>
+              <div>
+                <p className="text-zinc-500">Advance Credit</p>
+                <p className="font-medium text-emerald-700 mt-0.5">
+                  ₹{((viewTarget.creditBalancePaise ?? 0) / 100).toLocaleString("en-IN")}
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5 text-zinc-500" /> Uploaded Documents ({viewTarget.documents?.length ?? 0})
+              </p>
+              {!viewTarget.documents || viewTarget.documents.length === 0 ? (
+                <p className="text-xs text-zinc-500">No documents uploaded yet.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {viewTarget.documents.map((d) => (
+                    <div key={d.id} className="flex items-center justify-between text-xs bg-zinc-50 px-3 py-2 rounded-lg border border-zinc-200/70">
+                      <span className="truncate text-zinc-800">
+                        <strong className="font-mono text-[10px] mr-1.5">{d.docType}</strong>
+                        {d.fileName}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDownloadDoc(viewTarget.id, d)}
+                        className="inline-flex items-center gap-1 text-zinc-700 hover:text-zinc-950 font-medium shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setViewTarget(null)}
+                className="px-4 py-2 text-sm text-zinc-600 hover:text-zinc-900"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = viewTarget;
+                  setViewTarget(null);
+                  openEditModal(target);
+                }}
+                className="px-4 py-2 bg-zinc-950 text-white text-sm font-medium rounded-lg inline-flex items-center gap-1.5"
+              >
+                <Pencil className="w-3.5 h-3.5" /> Edit Resident
+              </button>
+            </div>
+          </div>
+        )}
       </Modal>
 
       <Modal
@@ -743,6 +1056,58 @@ export default function ResidentsPage() {
             </span>
           </label>
 
+          <div className="p-3 rounded-lg bg-zinc-50 border border-zinc-200/80 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-zinc-900 flex items-center gap-1.5 whitespace-nowrap">
+                <FileText className="w-3.5 h-3.5 text-zinc-500 shrink-0" /> KYC Documents & Agreements
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                <select
+                  value={docType}
+                  onChange={(e) => setDocType(e.target.value as DocItem["docType"])}
+                  className="px-2.5 py-1.5 text-xs border border-zinc-300 rounded-md bg-white text-zinc-800"
+                >
+                  <option value="AGREEMENT">Agreement</option>
+                  <option value="AADHAAR">Aadhaar</option>
+                  <option value="PAN">PAN</option>
+                  <option value="PASSPORT">Passport</option>
+                  <option value="OTHER">Other</option>
+                </select>
+                <label className="inline-flex items-center justify-center whitespace-nowrap shrink-0 text-xs font-medium px-3 py-1.5 rounded-md bg-zinc-950 text-white cursor-pointer hover:bg-zinc-800 transition">
+                  {uploadingDoc ? "Uploading..." : "Upload File"}
+                  <input type="file" className="hidden" disabled={uploadingDoc} onChange={handleDocumentUpload} />
+                </label>
+              </div>
+            </div>
+            {docs.length === 0 ? (
+              <p className="text-[11px] text-zinc-500">No documents uploaded yet (max 2MB).</p>
+            ) : (
+              <div className="space-y-1.5">
+                {docs.map((d) => (
+                  <div key={d.id} className="flex items-center justify-between text-xs bg-white px-2.5 py-1.5 rounded border border-zinc-200/70">
+                    <span className="truncate text-zinc-800">
+                      <strong className="font-mono text-[10px] mr-1.5">{d.docType}</strong>
+                      {d.fileName}
+                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => editTarget && handleDownloadDoc(editTarget.id, d)}
+                        className="text-zinc-600 hover:text-zinc-950"
+                        title="Download"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                      </button>
+                      <button type="button" onClick={() => handleDeleteDoc(d.id)} className="text-rose-600 hover:text-rose-800" title="Delete">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -810,6 +1175,30 @@ export default function ResidentsPage() {
               ))}
             </select>
           </FormField>
+          {allocateTarget && (
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAllocateMode("ALLOCATE")}
+                className={`px-3 py-2 text-xs font-medium rounded-lg border ${allocateMode === "ALLOCATE"
+                  ? "bg-zinc-950 text-white border-zinc-950"
+                  : "bg-white text-zinc-700 border-zinc-200"
+                  }`}
+              >
+                Check In Now
+              </button>
+              <button
+                type="button"
+                onClick={() => setAllocateMode("RESERVE")}
+                className={`px-3 py-2 text-xs font-medium rounded-lg border ${allocateMode === "RESERVE"
+                  ? "bg-zinc-950 text-white border-zinc-950"
+                  : "bg-white text-zinc-700 border-zinc-200"
+                  }`}
+              >
+                Reserve (48h Hold)
+              </button>
+            </div>
+          )}
           {transferTarget && (
             <FormField label="Transfer Reason" required error={modalErrors.reason}>
               <input
@@ -821,6 +1210,7 @@ export default function ResidentsPage() {
               />
             </FormField>
           )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -889,22 +1279,33 @@ export default function ResidentsPage() {
                       </td>
                       <td className="px-4 py-3.5">
                         <span
-                          className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                            r.kycStatus === "VERIFIED"
-                              ? "bg-emerald-50 text-emerald-700"
-                              : r.kycStatus === "REJECTED"
+                          className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${r.kycStatus === "VERIFIED"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : r.kycStatus === "REJECTED"
                               ? "bg-rose-50 text-rose-700"
                               : "bg-amber-50 text-amber-700"
-                          }`}
+                            }`}
                         >
                           {r.kycStatus}
                         </span>
                       </td>
                       <td className="px-4 py-3.5">
-                        <span className="text-xs font-medium text-zinc-700">{r.status}</span>
+                        {activeStay?.status === "RESERVED" ? (
+                          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-50 text-amber-800">
+                            RESERVED
+                          </span>
+                        ) : (
+                          <span className="text-xs font-medium text-zinc-700">{r.status}</span>
+                        )}
                       </td>
                       <td className="px-4 py-3.5 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-2">
+                          <button
+                            onClick={() => setViewTarget(r)}
+                            className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
+                          >
+                            <Eye className="w-3 h-3" /> View
+                          </button>
                           <button
                             onClick={() => openEditModal(r)}
                             className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
@@ -926,23 +1327,44 @@ export default function ResidentsPage() {
                           )}
                           {activeStay && (
                             <>
-                              <button
-                                onClick={() => {
-                                  setTransferTarget(r);
-                                  setAllocateTarget(null);
-                                  setModalErrors({});
-                                  loadVacantBeds(r.property.id);
-                                }}
-                                className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
-                              >
-                                <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
-                              </button>
-                              <Link
-                                href={`/billing?residentId=${r.id}`}
-                                className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium"
-                              >
-                                Ledger & Checkout
-                              </Link>
+                              {activeStay.status === "RESERVED" ? (
+                                <LoadingButton
+                                  loading={busyStayId === `ci:${activeStay.id}`}
+                                  onClick={() => handleCheckInReservation(activeStay.id)}
+                                  className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md bg-emerald-700 text-white hover:bg-emerald-800 font-medium"
+                                >
+                                  Check In
+                                </LoadingButton>
+                              ) : (
+                                <>
+                                  <button
+                                    onClick={() => {
+                                      setTransferTarget(r);
+                                      setAllocateTarget(null);
+                                      setModalErrors({});
+                                      loadVacantBeds(r.property.id);
+                                    }}
+                                    className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-zinc-200 text-zinc-700 hover:bg-zinc-100 font-medium"
+                                  >
+                                    <ArrowRightLeft className="w-3.5 h-3.5" /> Transfer
+                                  </button>
+                                  {r.status === "ACTIVE" && (
+                                    <LoadingButton
+                                      loading={busyStayId === `notice:${activeStay.id}`}
+                                      onClick={() => handleRecordNotice(activeStay.id)}
+                                      className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-amber-200 text-amber-800 hover:bg-amber-50 font-medium"
+                                    >
+                                      Notice
+                                    </LoadingButton>
+                                  )}
+                                  <Link
+                                    href={`/billing?residentId=${r.id}`}
+                                    className="inline-flex items-center gap-1 h-7 text-xs px-2.5 rounded-md border border-emerald-200 text-emerald-700 hover:bg-emerald-50 font-medium"
+                                  >
+                                    Ledger & Checkout
+                                  </Link>
+                                </>
+                              )}
                             </>
                           )}
                         </div>

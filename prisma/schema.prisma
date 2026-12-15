@@ -86,6 +86,8 @@ enum PaymentStatus {
 enum LedgerEntryType {
   RENT_CHARGE
   EXTRA_CHARGE
+  LATE_FEE
+  DISCOUNT
   PAYMENT
   ADJUSTMENT
   DEPOSIT_HELD
@@ -192,13 +194,39 @@ enum ApprovalStatus {
   REJECTED
 }
 
+enum SubscriptionPlan {
+  STARTER
+  GROWTH
+  ENTERPRISE
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELLED
+}
+
+enum DocumentType {
+  AADHAAR
+  PAN
+  PASSPORT
+  AGREEMENT
+  OTHER
+}
+
 model Organization {
-  id        String           @id @default(cuid())
-  name      String
-  slug      String           @unique
-  mode      OrganizationMode @default(PRIVATE_HOSTEL)
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  id                 String             @id @default(cuid())
+  name               String
+  slug               String             @unique
+  mode               OrganizationMode   @default(PRIVATE_HOSTEL)
+  plan               SubscriptionPlan   @default(STARTER)
+  subscriptionStatus SubscriptionStatus @default(ACTIVE)
+  maxProperties      Int                @default(3)
+  maxBeds            Int                @default(100)
+  trialEndsAt        DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
 
   users                User[]
   properties           Property[]
@@ -234,6 +262,8 @@ model Organization {
   residentFeedbacks    ResidentFeedback[]
   roommatePreferences  RoommatePreference[]
   policy               OrganizationPolicy?
+  documents            ResidentDocument[]
+  importBatches        ImportBatch[]
 }
 
 model User {
@@ -360,6 +390,8 @@ model Resident {
   idDocNumberMasked     String?
   kycStatus             KycStatus      @default(PENDING)
   agreementSigned       Boolean        @default(false)
+  creditBalancePaise    Int            @default(0)
+  importBatchId         String?
   status                ResidentStatus @default(PROSPECT)
   createdAt             DateTime       @default(now())
   updatedAt             DateTime       @updatedAt
@@ -382,6 +414,7 @@ model Resident {
   amenityBookings   AmenityBooking[]
   feedbacks         ResidentFeedback[]
   roommatePreference RoommatePreference?
+  documents         ResidentDocument[]
 
   @@unique([organizationId, phone])
   @@index([organizationId, propertyId, status])
@@ -397,6 +430,7 @@ model StayAllocation {
   monthlyRentPaise Int
   depositPaise     Int
   checkInDate      DateTime   @default(now())
+  holdExpiresAt    DateTime?
   noticeDate       DateTime?
   expectedExitDate DateTime?
   actualExitDate   DateTime?
@@ -423,10 +457,15 @@ model Invoice {
   propertyId     String
   residentId     String
   stayId         String
-  billingPeriod  String
-  dueDate        DateTime
-  amountPaise    Int
-  paidPaise      Int           @default(0)
+  billingPeriod    String
+  dueDate          DateTime
+  baseAmountPaise  Int           @default(0)
+  discountPaise    Int           @default(0)
+  lateFeePaise     Int           @default(0)
+  prorationDays    Int?
+  totalDaysInMonth Int?
+  amountPaise      Int
+  paidPaise        Int           @default(0)
   status         InvoiceStatus @default(PENDING)
   idempotencyKey String        @unique
   description    String
@@ -449,10 +488,12 @@ model Payment {
   propertyId     String
   residentId     String
   invoiceId      String?
-  amountPaise    Int
-  method         PaymentMethod
-  referenceNo    String?
-  status         PaymentStatus @default(RECORDED)
+  amountPaise       Int
+  excessCreditPaise Int           @default(0)
+  method            PaymentMethod
+  referenceNo       String?
+  receiptNumber     String?       @unique
+  status            PaymentStatus @default(RECORDED)
   idempotencyKey String        @unique
   recordedById   String?
   paidAt         DateTime      @default(now())
@@ -495,12 +536,15 @@ model DepositSettlement {
   propertyId         String
   residentId         String
   stayId             String           @unique
-  depositHeldPaise   Int
-  deductionsPaise    Int              @default(0)
-  deductionBreakdown Json             @default("[]")
-  refundablePaise    Int
-  refundedPaise      Int              @default(0)
-  status             SettlementStatus @default(DRAFT)
+  depositHeldPaise     Int
+  outstandingDuesPaise Int              @default(0)
+  deductionsPaise      Int              @default(0)
+  deductionBreakdown   Json             @default("[]")
+  refundablePaise      Int
+  refundedPaise        Int              @default(0)
+  noticeShortfallDays  Int              @default(0)
+  approvalRequestId    String?
+  status               SettlementStatus @default(DRAFT)
   approvedById       String?
   settledAt          DateTime?
   createdAt          DateTime         @default(now())
@@ -1039,4 +1083,40 @@ model RoommatePreference {
   resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, optedIn])
+}
+
+// FR-04: Resident KYC documents & signed agreements
+model ResidentDocument {
+  id             String       @id @default(cuid())
+  organizationId String
+  residentId     String
+  docType        DocumentType @default(OTHER)
+  fileName       String
+  mimeType       String
+  fileSizeBytes  Int
+  contentBase64  String
+  uploadedById   String?
+  createdAt      DateTime     @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  resident     Resident     @relation(fields: [residentId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, residentId])
+}
+
+// FR-05: Idempotent CSV bulk import batches
+model ImportBatch {
+  id             String   @id @default(cuid())
+  organizationId String
+  propertyId     String
+  batchKey       String   @unique
+  importedCount  Int      @default(0)
+  skippedCount   Int      @default(0)
+  invalidCount   Int      @default(0)
+  createdById    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, propertyId])
 }

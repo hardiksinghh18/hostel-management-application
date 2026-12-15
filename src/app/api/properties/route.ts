@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth, requireRole } from "@/lib/rbac";
 import { handleApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
+import { assertPropertyQuota } from "@/lib/subscription";
 
 const createPropertySchema = z.object({
   name: z.string().min(2).max(100),
@@ -85,6 +86,8 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const data = createPropertySchema.parse(body);
+
+    await assertPropertyQuota(user.organizationId);
 
     const property = await prisma.$transaction(async (tx) => {
       const prop = await tx.property.create({

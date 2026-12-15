@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth, requireRole, assertOrgScope, assertPropertyScope } from "@/lib/rbac";
 import { handleApiError, ApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
+import { assertBedQuota } from "@/lib/subscription";
 
 const createRoomSchema = z.object({
   roomNumber: z.string().min(1).max(20),
@@ -71,6 +72,8 @@ export async function POST(
 
     const body = await req.json();
     const data = createRoomSchema.parse(body);
+
+    await assertBedQuota(user.organizationId, data.capacity);
 
     const room = await prisma.$transaction(async (tx) => {
       const createdRoom = await tx.room.create({

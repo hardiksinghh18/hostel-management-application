@@ -14,9 +14,18 @@ export interface SessionUser {
   name: string;
 }
 
+export function assertAuthSecretConfigured(): string {
+  const secret = process.env.AUTH_SECRET?.trim();
+  if (!secret || secret.length < 16) {
+    throw new Error(
+      "FATAL: AUTH_SECRET environment variable must be set (at least 16 characters). Refusing to sign or verify sessions."
+    );
+  }
+  return secret;
+}
+
 function getSecretKey(): Uint8Array {
-  const secret = process.env.AUTH_SECRET || "dev-fallback-secret-change-in-production-32chars";
-  return new TextEncoder().encode(secret);
+  return new TextEncoder().encode(assertAuthSecretConfigured());
 }
 
 export async function hashPassword(password: string): Promise<string> {

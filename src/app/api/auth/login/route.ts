@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { verifyPassword, setSessionCookie } from "@/lib/auth";
 import { handleApiError, ApiError } from "@/lib/api-error";
+import { checkLoginRateLimit, recordLoginFailure, clearLoginRateLimit } from "@/lib/rate-limit";
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -14,12 +15,32 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const { email, password } = loginSchema.parse(body);
 
+    const ip =
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+      req.headers.get("x-real-ip") ||
+      "unknown";
+    const rateKey = `${ip}:${email.toLowerCase()}`;
+    const limit = checkLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Too many failed login attempts. Try again in ${limit.retryAfterSec} seconds.`,
+          code: "RATE_LIMITED",
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(limit.retryAfterSec) },
+        }
+      );
+    }
+
     const user = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },
       include: { organization: true },
     });
 
     if (!user) {
+      recordLoginFailure(rateKey);
       throw new ApiError(401, "Invalid email or password", "INVALID_CREDENTIALS");
     }
 
@@ -29,8 +50,11 @@ export async function POST(req: NextRequest) {
 
     const valid = await verifyPassword(password, user.passwordHash);
     if (!valid) {
+      recordLoginFailure(rateKey);
       throw new ApiError(401, "Invalid email or password", "INVALID_CREDENTIALS");
     }
+
+    clearLoginRateLimit(rateKey);
 
     const sessionUser = {
       userId: user.id,

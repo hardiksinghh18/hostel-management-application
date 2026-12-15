@@ -8,60 +8,21 @@ import { prisma } from "./prisma";
  * Every query and mutation must verify authentication, role permission, and org/property scope.
  */
 
-const AUTH_CACHE_TTL_MS = 10_000;
-
-interface CachedDbUser {
-  expiresAt: number;
-  isActive: boolean;
-  role: UserRole;
-  organizationId: string;
-  propertyId: string | null;
-}
-
-const authUserCache = new Map<string, CachedDbUser>();
-
-export function invalidateAuthCache(userId: string): void {
-  authUserCache.delete(userId);
-}
-
 export async function requireAuth(): Promise<SessionUser> {
   const session = await getSession();
   if (!session) {
     throw new ApiError(401, "Authentication required", "UNAUTHORIZED");
   }
 
-  const now = Date.now();
-  const cached = authUserCache.get(session.userId);
-  if (cached && cached.expiresAt > now) {
-    if (!cached.isActive) {
-      throw new ApiError(401, "Account is inactive or revoked", "SESSION_REVOKED");
-    }
-    return {
-      ...session,
-      role: cached.role,
-      organizationId: cached.organizationId,
-      propertyId: cached.propertyId,
-    };
-  }
-
-  // Verify user is still active in DB (supports immediate session revocation)
+  // Verify user is still active in DB on every request for immediate session revocation
   const dbUser = await prisma.user.findUnique({
     where: { id: session.userId },
     select: { id: true, isActive: true, role: true, organizationId: true, propertyId: true },
   });
 
   if (!dbUser || !dbUser.isActive) {
-    authUserCache.delete(session.userId);
     throw new ApiError(401, "Account is inactive or revoked", "SESSION_REVOKED");
   }
-
-  authUserCache.set(session.userId, {
-    expiresAt: now + AUTH_CACHE_TTL_MS,
-    isActive: dbUser.isActive,
-    role: dbUser.role,
-    organizationId: dbUser.organizationId,
-    propertyId: dbUser.propertyId,
-  });
 
   return {
     ...session,

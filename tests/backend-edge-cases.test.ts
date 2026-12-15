@@ -199,6 +199,11 @@ describe("HostelOps Backend Edge-Case & Integrity Suite", () => {
   });
 
   it("5. Generates monthly invoices idempotently (zero duplicates on re-run)", async () => {
+    await prisma.stayAllocation.updateMany({
+      where: { organizationId: orgId, status: "ACTIVE" },
+      data: { checkInDate: new Date("2026-12-01T00:00:00.000Z") },
+    });
+
     const first = await generateMonthlyInvoices({
       organizationId: orgId,
       actorId,
@@ -219,7 +224,7 @@ describe("HostelOps Backend Edge-Case & Integrity Suite", () => {
 
   it("6. Records partial payments idempotently without duplicate postings", async () => {
     const invoice = await prisma.invoice.findFirst({
-      where: { organizationId: orgId, billingPeriod: "2026-12" },
+      where: { organizationId: orgId, billingPeriod: "2026-12", idempotencyKey: { startsWith: "INV:" } },
     });
     expect(invoice).not.toBeNull();
 
@@ -256,6 +261,12 @@ describe("HostelOps Backend Edge-Case & Integrity Suite", () => {
       where: { organizationId: orgId, status: "ACTIVE" },
     });
     expect(activeStay).not.toBeNull();
+
+    // Clear remaining open invoice balance so deposit settlement tests pure 10000 - 2000 = 8000
+    await prisma.invoice.updateMany({
+      where: { organizationId: orgId, residentId: activeStay!.residentId, status: { in: ["PENDING", "PARTIAL"] } },
+      data: { status: "PAID" },
+    });
 
     // Over-deduction rejected
     await expect(

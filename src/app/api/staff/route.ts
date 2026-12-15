@@ -5,6 +5,7 @@ import { hashPassword } from "@/lib/auth";
 import { requireAuth, requireRole, assertOrgScope } from "@/lib/rbac";
 import { handleApiError, ApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
+import { strongPasswordSchema } from "@/lib/validations";
 
 const createStaffSchema = z.object({
   name: z.string().min(2).max(80),
@@ -12,7 +13,7 @@ const createStaffSchema = z.object({
   phone: z.string().min(8).max(20).optional(),
   role: z.enum(["ADMIN", "ACCOUNTANT", "MAINTENANCE"]),
   propertyId: z.string().nullable().optional(),
-  password: z.string().min(6).max(100),
+  password: strongPasswordSchema,
 });
 
 export async function GET() {

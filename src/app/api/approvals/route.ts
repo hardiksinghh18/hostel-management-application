@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireAuth, requireRole, assertOrgScope } from "@/lib/rbac";
 import { handleApiError, ApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
+import { finalizeDepositRefund } from "@/lib/services/billing";
 
 const createApprovalSchema = z.object({
   requestType: z.enum(["REFUND", "DISCOUNT", "LEDGER_ADJUSTMENT"]),
@@ -127,6 +128,18 @@ export async function PATCH(req: NextRequest) {
 
       return r;
     });
+
+    if (
+      data.decision === "APPROVED" &&
+      existing.requestType === "REFUND" &&
+      existing.entityId !== "MANUAL"
+    ) {
+      await finalizeDepositRefund({
+        organizationId: user.organizationId,
+        settlementId: existing.entityId,
+        approvedById: user.userId,
+      });
+    }
 
     return NextResponse.json({ request: updated });
   } catch (err) {

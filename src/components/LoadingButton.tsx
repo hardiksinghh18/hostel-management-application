@@ -20,7 +20,7 @@ export function LoadingButton({
     <button
       {...props}
       disabled={loading || disabled}
-      className={`inline-flex items-center justify-center gap-1.5 disabled:opacity-60 disabled:cursor-not-allowed transition ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 whitespace-nowrap disabled:opacity-60 disabled:cursor-not-allowed transition ${className}`}
     >
       {loading && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
       {loading && loadingText ? (

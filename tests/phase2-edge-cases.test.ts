@@ -119,7 +119,7 @@ describe("HostelOps Phase 2 Edge-Case & Integrity Suite", () => {
   });
 
   it("1. FR-18: Excludes residents on APPROVED leave from unexplained absences", async () => {
-    const today = "2026-12-13";
+    const today = new Date().toISOString().slice(0, 10);
     await markAttendance({
       organizationId: orgId,
       actorId,
@@ -146,9 +146,9 @@ describe("HostelOps Phase 2 Edge-Case & Integrity Suite", () => {
         residentId: resident1Id,
         destination: "Home",
         reason: "Family",
-        departureTime: new Date("2026-12-13T08:00:00.000Z"),
-        expectedReturn: new Date("2026-12-14T20:00:00.000Z"),
-        expiresAt: new Date("2026-12-14T20:00:00.000Z"),
+        departureTime: new Date(Date.now() - 2 * 60 * 60 * 1000),
+        expectedReturn: new Date(Date.now() + 24 * 60 * 60 * 1000),
+        expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
         passCode: `GP-TEST-${Date.now()}`,
         status: "APPROVED",
       },

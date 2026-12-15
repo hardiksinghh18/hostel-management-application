@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { hashPassword, setSessionCookie } from "@/lib/auth";
 import { handleApiError, ApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
+import { strongPasswordSchema } from "@/lib/validations";
 
 const registerSchema = z.object({
   organizationName: z.string().min(2).max(100),
@@ -11,7 +12,7 @@ const registerSchema = z.object({
   name: z.string().min(2).max(80),
   email: z.string().email(),
   phone: z.string().min(8).max(20).optional(),
-  password: z.string().min(6).max(100),
+  password: strongPasswordSchema,
 });
 
 export async function POST(req: NextRequest) {

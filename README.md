@@ -40,7 +40,8 @@ The full PRD defines 41 features across 4 phases. To deliver a thoroughly tested
 - **Phase 2:** Resident onboarding, atomic bed allocation & transfer, bulk CSV migration with dry-run.
 - **Phase 3:** Idempotent monthly billing, partial payments, append-only ledger, expenses, and checkout deposit settlement.
 - **Phase 4:** Maintenance ticket workflow, announcements, reconciled Command Center dashboard, Resident Self-Service Portal, and Audit Log viewer.
-- **Phase 5:** Realistic seed script (`prisma/seed.ts`) and 7 integration tests (`tests/backend-edge-cases.test.ts`).
+- **Phase 5:** Realistic seed script (`prisma/seed.ts`) and integration test suites (`tests/*.test.ts`).
+- **PRD & AI Workflow Docs:** See [docs/PRD_MAPPING.md](docs/PRD_MAPPING.md) and [.agent/rules/engineering-rules.md](.agent/rules/engineering-rules.md).
 - **Phase 6:** Production build verification, documentation, and Vercel deployment.
 
 - **Phase 2 (Institutional & Operations Modules Implemented):**
@@ -86,7 +87,7 @@ All demo accounts use password: **`Password123!`** (and are available via 1-clic
 
 ## Automated Edge-Case Tests
 
-Run the Vitest integration suite:
+Run the Vitest integration suites (20 tests across 4 files):
 ```bash
 npm test
 ```

@@ -6,6 +6,7 @@ import { requireAuth, requireRole, assertOrgScope, assertPropertyScope } from "@
 import { handleApiError, ApiError } from "@/lib/api-error";
 import { recordAuditLog } from "@/lib/audit";
 import { allocateBed } from "@/lib/services/allocation";
+import { strongPasswordSchema } from "@/lib/validations";
 
 const createResidentSchema = z.object({
   propertyId: z.string().min(1),
@@ -19,7 +20,7 @@ const createResidentSchema = z.object({
   kycStatus: z.enum(["PENDING", "VERIFIED", "REJECTED"]).default("PENDING"),
   agreementSigned: z.boolean().default(false),
   createPortalLogin: z.boolean().default(false),
-  portalPassword: z.string().min(6).optional(),
+  portalPassword: strongPasswordSchema.optional(),
   bedId: z.string().optional(),
 });
 
@@ -55,6 +56,17 @@ export async function GET(req: NextRequest) {
               select: { id: true, bedCode: true, room: { select: { roomNumber: true } } },
             },
           },
+        },
+        documents: {
+          select: {
+            id: true,
+            docType: true,
+            fileName: true,
+            mimeType: true,
+            fileSizeBytes: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: "desc" },
         },
       },
       orderBy: { createdAt: "desc" },
